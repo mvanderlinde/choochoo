@@ -79,7 +79,7 @@ export function trackMode(e, d) {
   }
   if (sp) return { mode: 'bridge', endDist: 0 };
   let endDist = Infinity;
-  for (const s of e.spans) if (s.type === 'bridge') endDist = Math.min(endDist, d < s.a ? s.a - d : d - s.b);
+  for (const s of e.spans) if (s.type !== 'tunnel') endDist = Math.min(endDist, d < s.a ? s.a - d : d - s.b);
   return { mode: 'normal', endDist };
 }
 
@@ -227,7 +227,7 @@ export function buildBridge(add, e, span) {
   const n = Math.max(1, Math.round(len / 18));
   for (let i = 0; i <= n; i++) {
     const d = span.a + (i / n) * len;
-    if ((i === 0 && span.a > 0) || (i === n && span.b < e.length)) continue; // abutment there instead
+    if ((i === 0 && span.a > 0 && !span.joinA) || (i === n && span.b < e.length && !span.joinB)) continue; // abutment there instead
     const S = samplesBetween(e, d, d + 0.01)[0];
     const ground = Math.min(naturalHeight(S.p.x, S.p.z), WATER_Y - 1) - 3;
     const top = S.p.y - 2.4;
@@ -238,7 +238,8 @@ export function buildBridge(add, e, span) {
 
   // abutments where the bridge meets the embankment
   const abut = [];
-  for (const [d, dirSign, inside] of [[span.a, -1, span.a > 0], [span.b, 1, span.b < e.length]]) {
+  // (none where it joins a grand bridge: that has its own)
+  for (const [d, dirSign, inside] of [[span.a, -1, span.a > 0 && !span.joinA], [span.b, 1, span.b < e.length && !span.joinB]]) {
     if (!inside) continue;
     const S = samplesBetween(e, d, d + 0.01)[0];
     abut.push({ p: S.p.clone().addScaledVector(S.t, dirSign * 2.5).setY(S.p.y - 6.5), dir: S.t, sx: 8, sy: 12, sz: 6 });

@@ -63,10 +63,15 @@ const LAND = {
   },
 };
 
+// Big features that reshape the land around them (the rivers and highways under the grand bridges,
+// see crossings.js): each has carve(x, z, h), which returns h unchanged away from it.
+export const carvers = new Set();
+
 export function naturalHeight(x, z) {
   const bw = biomeWeights(x, z), base = trackBaseHeight(x, z);
   let h = 0;
   for (const b in bw.w) h += bw.w[b] * LAND[b](base, x, z, bw);
+  for (const c of carvers) h = c.carve(x, z, h);
   return h;
 }
 

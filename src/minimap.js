@@ -24,8 +24,8 @@ const BIOME_RGB = {
 };
 
 export class Minimap {
-  constructor(el, net, train, stations, depots) {
-    this.el = el; this.net = net; this.train = train; this.stations = stations; this.depots = depots;
+  constructor(el, net, train, stations, depots, crossings) {
+    this.el = el; this.net = net; this.train = train; this.stations = stations; this.depots = depots; this.crossings = crossings;
     this.ctx = el.getContext('2d');
     this.lines = new WeakMap();
     this.bg = document.createElement('canvas');
@@ -124,6 +124,17 @@ export class Minimap {
       ctx.drawImage(this.bg, this.bgX - BG_SPAN / 2, this.bgZ - BG_SPAN / 2, BG_SPAN, BG_SPAN);
     }
 
+    // highways under the grand bridges (the rivers are in the land underneath)
+    for (const cr of this.crossings?.list ?? []) {
+      if (cr.river) continue;
+      const a = cr.at(-cr.L1, 0, 0), b = cr.at(cr.L2, 0, 0);
+      ctx.beginPath(); ctx.moveTo(a.x, a.z); ctx.lineTo(b.x, b.z);
+      ctx.setLineDash([]); ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#6d7077'; ctx.lineWidth = 30; ctx.stroke();
+      ctx.strokeStyle = '#f2f2f2'; ctx.lineWidth = 3 / s; ctx.setLineDash([16 / s, 12 / s]); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
     // the track: what's behind us and every way we can still go, then the way we're going on top
     const shown = new Set([...this.train.history, this.train.edge]), stack = [this.train.edge.to];
     while (stack.length) for (const e of stack.pop().outs) if (!shown.has(e)) { shown.add(e); stack.push(e.to); }
@@ -163,6 +174,7 @@ export class Minimap {
     };
     for (const dp of this.depots.list) if (shown.has(dp.edge)) icon(dp.p.x, dp.p.z, '🫧');
     for (const st of this.stations.list) if (shown.has(st.edge)) icon(st.trackPos.x, st.trackPos.z, '🚉');
+    for (const cr of this.crossings?.list ?? []) if (shown.has(cr.edge)) icon(cr.c.x, cr.c.z, cr.river ? '🚢' : '🌉');
 
     const T = S * 0.05;
     ctx.beginPath();

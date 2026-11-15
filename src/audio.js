@@ -29,6 +29,32 @@ export class Sound {
     this.blast(t + 0.45, 0.75);
   }
 
+  // A big ship's deep foghorn: two long low blasts. far: 0 (close by) .. 1 (far off, quieter)
+  shipHorn(far = 0) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t0 = ctx.currentTime, vol = 0.26 * (1 - 0.6 * far);
+    for (const [t, dur] of [[t0, 1.1], [t0 + 1.5, 1.6]]) {
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.linearRampToValueAtTime(vol, t + 0.12);
+      out.gain.setValueAtTime(vol, t + dur);
+      out.gain.linearRampToValueAtTime(0.0001, t + dur + 0.35);
+      out.connect(this.master);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 700 - 250 * far;
+      lp.connect(out);
+      for (const f of [98, 147, 196]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f * 0.97, t);
+        o.frequency.linearRampToValueAtTime(f, t + 0.2);
+        const g = ctx.createGain(); g.gain.value = f < 100 ? 0.5 : 0.25;
+        o.connect(g).connect(lp);
+        o.start(t); o.stop(t + dur + 0.4);
+      }
+    }
+  }
+
   blast(t, dur) {
     const ctx = this.ctx;
     const out = ctx.createGain();

@@ -9,10 +9,11 @@ import { Sound } from './audio.js';
 import { Weather } from './weather.js';
 import { DepotManager } from './depot.js';
 import { DayNight } from './daynight.js';
-import { setClimateSeed } from './heights.js';
+import { setClimateSeed, WATER_Y } from './heights.js';
 import { setStartBiome } from './biomes.js';
 import { spanAt } from './structures.js';
 import { Minimap } from './minimap.js';
+import { CrossingManager, STYLES } from './crossings.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -47,8 +48,14 @@ const stations = new StationManager(scene, seed);
 const roads = new Roads(scene, net, stations, seed + 1);
 const terrain = new Terrain(scene, net, stations, roads);
 const depots = new DepotManager(scene, net);
-net.blocked = (x, z) => depots.near(x, z, 12); // new track keeps out of depot yards
+const grandCrossings = new CrossingManager(scene, net, stations, depots, roads);
+net.blocked = (x, z) => depots.near(x, z, 12) || grandCrossings.blocks(x, z); // new track keeps out of depot yards, rivers and highways
+net.planCrossing = (c, t, rand) => grandCrossings.plan(c, t, rand);
 roads.terrain = terrain; roads.depots = depots; terrain.depots = depots; stations.terrain = terrain;
+roads.crossings = grandCrossings; terrain.crossings = grandCrossings; grandCrossings.terrain = terrain;
+// ?bridge=1 for lots of grand bridges, or ?bridge=suspension (cantilever, towers, arch, stayed, viaduct) for lots of one design
+const bridgeParam = new URLSearchParams(location.search).get('bridge');
+if (bridgeParam) { net.grandEvery = 2; if (STYLES.includes(bridgeParam)) grandCrossings.force = bridgeParam; }
 net.onEdgeAdded = (e) => {
   if (e.wantsStation) {
     const st = stations.create(e);
@@ -60,6 +67,7 @@ net.onEdgeAdded = (e) => {
     const dp = depots.create(e);
     if (dp) terrain.markDirtyArea(dp.p.x, dp.p.z, 220);
   }
+  if (e.crossing) grandCrossings.build(e);
   roads.checkEdge(e);
   if (!e.wantsStation && !e.wantsDepot && !e.yard) roads.maybeCreate(e);
   terrain.markDirtyEdge(e);
@@ -68,6 +76,7 @@ net.onEdgeRemoved = (e) => {
   if (e.station) stations.remove(e.station);
   if (e.depot) depots.remove(e.depot);
   roads.removeForEdge(e);
+  if (e.crossing) grandCrossings.release(e.crossing, net.trainPos);
 };
 
 const firstEdge = net.start();
@@ -80,8 +89,8 @@ const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
 const dayNight = new DayNight(scene, hourParam !== null ? Number(hourParam) % 24 : 9);
-const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots);
-window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap }; // handy for debugging in the console
+const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots, grandCrossings);
+window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings }; // handy for debugging in the console
 
 // ---------- input ----------
 const held = new Set();
@@ -117,6 +126,7 @@ function press(key) {
   switch (key) {
     case ' ': // the one action button: toot, and turn on the lights at any crossing coming up
       sound.horn();
+      grandCrossings.hornHeard(train.loco.group.position, sound); // a ship nearby toots back
       for (const c of crossingsAhead()) if (c.dist > -70 && c.dist < 330) roads.activate(c.road);
       break;
     case 'ArrowLeft': train.choose('left'); sound.click(); break;
@@ -305,6 +315,35 @@ const inTunnelZone = () => [30, 15, 0, -15, -30, -45].some(tunnelAt);
 let tunnelBlend = 0;
 const frontPos = new THREE.Vector3(), frontLook = new THREE.Vector3();
 
+// Grand bridges: while the engine is on one, the camera swoops off to a cinematic view of the whole
+// bridge with the train going over it, and swoops back once the engine reaches the far end. Each
+// bridge gets one of two shots: low down off to the side (out on the river, or above the highway),
+// slowly panning to follow the train, or high up alongside the train like a helicopter.
+let bridgeBlend = 0, bridgeCr = null;
+const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3();
+// The grand bridge the engine is on, from a little way onto it until the end of it.
+function grandBridgeNow() {
+  for (const cr of grandCrossings.list) {
+    if (!cr.edge || !cr.span || cr.edge !== train.edge) continue;
+    const mid = cr.edge.length / 2, z = bridgeZ(cr);
+    if (z > cr.span.a - mid + 15 && z < cr.span.b - mid - 4) return cr;
+  }
+  return null;
+}
+// how far the engine is along the bridge from its middle (m)
+function bridgeZ(cr) {
+  const p = train.loco.group.position;
+  return (p.x - cr.c.x) * cr.t.x + (p.z - cr.c.z) * cr.t.z;
+}
+function bridgeShot(cr, fwdDir) {
+  const z = bridgeZ(cr), side = cr.seed % 2 ? 1 : -1, high = (cr.seed >> 1) % 2 === 1;
+  if (high) cr.at(side * 55, z - 30, cr.c.y + 24, shotPos);
+  else cr.at(side * (cr.river ? 100 : 72), z * 0.45, cr.c.y + (cr.river ? -15 : -10), shotPos);
+  shotPos.y = Math.max(shotPos.y, terrain.heightAt(shotPos.x, shotPos.z) + 3, WATER_Y + 2.5);
+  shotLook.copy(train.loco.group.position).addScaledVector(fwdDir, high ? 14 : 6);
+  shotLook.y += 2;
+}
+
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 const desired = new THREE.Vector3(), look = new THREE.Vector3();
@@ -346,6 +385,15 @@ function updateCamera(dt, snap) {
     look.lerp(loco.localToWorld(frontLook.set(0, 3.2, 40)), b);
     k = THREE.MathUtils.lerp(k, 1, b);
   }
+  const onBridge = camMode !== 2 && !tunnelCam && !activeStop ? grandBridgeNow() : null;
+  if (onBridge) bridgeCr = onBridge;
+  bridgeBlend = THREE.MathUtils.clamp(bridgeBlend + (onBridge ? dt * 0.7 : -dt * 0.7), 0, 1);
+  if (bridgeBlend > 0 && bridgeCr && grandCrossings.list.has(bridgeCr)) {
+    const b = THREE.MathUtils.smoothstep(bridgeBlend, 0, 1);
+    bridgeShot(bridgeCr, fwd);
+    desired.lerp(shotPos, b);
+    look.lerp(shotLook, b);
+  } else if (bridgeBlend === 0) bridgeCr = null;
   if (activeStop && camMode !== 2) { // watch the people getting on and off
     const st = activeStop;
     desired.copy(st.platform).addScaledVector(st.s, 13).addScaledVector(st.t, -26).add({ x: 0, y: 6, z: 0 });
@@ -384,6 +432,7 @@ renderer.setAnimationLoop(() => {
   terrain.update(train.loco.group.position, 1);
   stations.update(dt, train, dayNight.lights);
   depots.update(dt, train.loco.group.position, train, dayNight.lights);
+  grandCrossings.update(dt, train.loco.group.position, sound);
   const crossings = crossingsAhead();
   updateCrossings(dt, crossings);
   updateStations(next, crossings.find((c) => c.dist > 0));

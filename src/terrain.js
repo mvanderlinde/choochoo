@@ -226,6 +226,7 @@ export class Terrain {
       if (!kind) continue;
       const K = KIND[kind];
       if (K.far && this.net.nearest(x, z, 40)) continue; // boats stay clear of bridges
+      if (this.crossings?.noPlants(x, z, K.far)) continue; // nothing in the big rivers or on the highways
       const [s0, s1] = K.s;
       (lists[kind] ??= []).push({ x, y: K.water ? WATER_Y + 0.03 : h - 0.2, z, s: s0 + rand() * (s1 - s0), ry: rand() * 6.28, hue: rand() });
     }

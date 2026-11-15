@@ -134,6 +134,37 @@ export function roadTexture() {
   }, true);
 }
 
+// A six-lane highway (u = across its 28.8 m, v = along, 12 m per repeat): white edge lines, dashed
+// lane lines, and yellow lines either side of the median.
+export function highwayTexture() {
+  return canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = '#55585d'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2500; i++) {
+      const v = 66 + Math.random() * 46;
+      g.fillStyle = `rgb(${v},${v},${v + 4})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    const px = (m) => ((m + 14.4) / 28.8) * w;
+    g.fillStyle = '#f2f2f2';
+    for (const m of [-12.8, 12.6]) g.fillRect(px(m), 0, 2, h);
+    for (const m of [-9, -5.4, 5.4, 9]) g.fillRect(px(m) - 1, 0, 2, h * 0.3);
+    g.fillStyle = '#f5c518';
+    for (const m of [-1.9, 1.7]) g.fillRect(px(m), 0, 2, h);
+  }, true);
+}
+
+// Foam spreading out behind a ship (v = 0 at the stern).
+export function wakeTexture() {
+  return canvasTex(128, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) {
+      const v = Math.random(), spread = 0.15 + v * 0.85, u = 0.5 + (Math.random() - 0.5) * spread;
+      g.fillStyle = `rgba(255,255,255,${(1 - v) * 0.7})`;
+      g.beginPath(); g.arc(u * w, v * h, 2 + Math.random() * 5, 0, 7); g.fill();
+    }
+  });
+}
+
 // Red and white stripes for the crossing arms.
 export function stripeTexture() {
   return canvasTex(256, 32, (g) => {

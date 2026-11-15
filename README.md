@@ -6,6 +6,17 @@ The world is procedurally generated and endless, and every visit makes a new one
 
 Where the land rises high above the track, the train goes through a tunnel with stone portals, and the camera moves to the front of the engine so you can see the way through. Where the land drops away, it crosses a red girder bridge on stone piers.
 
+Every couple of kilometres in gentle country, the line climbs up long ramps onto a grand bridge high above a wide river or a busy six-lane highway, with stone arches carrying it out to the main span. While the engine is on a grand bridge, the camera swoops off to a cinematic view of the bridge with the train going over it: either low down out on the river (or above the highway), panning to follow the train, or up high alongside it like a helicopter. It swoops back once the engine reaches the end of the bridge (not in the cab view). There are six designs, inspired by famous bridges:
+
+- **Suspension**, like the Golden Gate: tall towers, swooping cables and a string of lights along them.
+- **Cantilever**, like the Forth Bridge: giant red steel diamonds.
+- **Towers**, like Tower Bridge: stone towers with turrets and spires, high walkways, and blue chains.
+- **Arch**, like Sydney Harbour Bridge: a huge steel arch between granite pylons.
+- **Cable-stayed**: white pylons with fans of cables.
+- **Viaduct**, like the Glenfinnan Viaduct: a long row of tall stone (or brick) arches.
+
+Big ships sail along the rivers under the bridges: container ships, cruise liners, tankers, paddle steamers, and tugs pushing barges. They turn round at the ends of the river, blow their foghorns as they pass under the bridge, and toot back when you blow the train's horn nearby. Highways have three lanes each way with cars, trucks and buses, tall lamp posts and big green signs. In snowy places it's always a highway, because the rivers would be frozen. Rivers show on the minimap, and highways show as grey roads.
+
 The world is made of big biomes, roughly a minute of riding each, that blend into one another:
 
 - **Meadow:** green hills, lakes and woods.
@@ -37,7 +48,7 @@ cd train-game
 python3 -m http.server 8765
 ```
 Then open http://localhost:8765 and click (or press any key) to start. Sound needs that first click.
-Add `?seed=123` to the URL to replay a particular world, `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to start in a particular biome (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain` or `ocean`).
+Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to start in a particular biome (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain` or `ocean`).
 
 ## Controls
 | Key | Action |
@@ -61,6 +72,9 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/tracks.js`: endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs
 - `src/terrain.js`: 200 m terrain tiles built around the train, each with biome-coloured ground, plants, rocks, lighthouses and town buildings
 - `src/structures.js`: tunnels (portals and lining) and bridges (deck, piers and abutments), and where they go
+- `src/crossings.js`: grand crossings: plans the river or highway corridor across the line (carved into the land via `carvers` in `heights.js`), and runs the ships and the highway traffic
+- `src/grandbridges.js`: the six grand bridge designs and their stone-arch approaches, merged into one mesh per material
+- `src/ships.js`: the big ships for the rivers
 - `src/depot.js`: train depots (yard layout, parked trains, shed, turntable, shunter); static parts are merged into one mesh per material
 - `src/daynight.js`: the clock, sun and moon, stars, and `nightGlow()`, which fades registered lamps on at dusk and off at dawn
 - `src/weather.js`: rain and snow, plus the sky, fog, light, clouds and frozen lakes, following the climate regions in `heights.js`

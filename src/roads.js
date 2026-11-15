@@ -26,7 +26,7 @@ const CAR_COLORS = [0xe63946, 0x2a9df4, 0xffd23f, 0x52b788, 0xf77f00, 0x9b5de5, 
 const TRUCK_COLORS = [0xd62828, 0x1d70b8, 0x2a9d8f, 0xf4a261];
 const CARGO_COLORS = [0xffffff, 0xf1f1f1, 0xffd166, 0x90be6d];
 const BUS_COLORS = [0xf5b700, 0xf5b700, 0xd62828, 0x1d70b8];
-const TYPES = {
+export const TYPES = {
   car: { len: 4.4, speed: [10, 14], head: [0.62, 0.85, 2.25], tail: [0.62, 0.85, -2.25] },
   truck: { len: 7.8, speed: [8, 11], head: [0.7, 1.25, 3.85], tail: [1.0, 1.0, -3.85] },
   bus: { len: 10.6, speed: [8, 10], head: [0.85, 1.0, 5.35], tail: [0.85, 1.0, -5.35] },
@@ -152,6 +152,7 @@ export class Roads {
     let prev = null, L = 0;
     for (let v = 0; v <= MAX_L; v += STEP) {
       const x = p.x + dir.x * v * s, z = p.z + dir.z * v * s;
+      if (this.crossings?.near(x, z, 25)) break; // stop short of the rivers and highways under the grand bridges
       if (v >= 28) {
         if (this.net.nearest(x, z, BLEND + 2)) break;
         if ([...this.stations.list].some((st) => Math.hypot(x - st.trackPos.x, z - st.trackPos.z) < st.townR + 30)) break;

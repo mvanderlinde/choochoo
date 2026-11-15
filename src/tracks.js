@@ -4,6 +4,23 @@ import { trackBaseHeight, smooth, mix, mulberry32, biomeWeights } from './height
 import { coastDistance } from './biomes.js';
 import { findSpans, trackMode, sweep, rightOf, buildTunnel, buildBridge } from './structures.js';
 
+// A grand bridge's spans: the bridge over the middle of the edge covers at least what its design
+// needs (crossing.need metres either side of the middle) and any valley around that. Only the
+// straight middle of the edge gets the grand bridge itself; if the valley carries on further, the
+// rest of it is an ordinary girder bridge joined on.
+function grandSpans(e, crossing) {
+  const c = e.length / 2;
+  const g = e.spans.find((s) => s.type === 'bridge' && s.a <= c && s.b >= c);
+  const lo = Math.min(g?.a ?? c, c - crossing.need), hi = Math.max(g?.b ?? c, c + crossing.need);
+  const out = e.spans.filter((s) => s.b < lo - 20 || s.a > hi + 20);
+  const sa = Math.max(lo, e.length * 0.1), sb = Math.min(hi, e.length * 0.9);
+  if (lo < sa - 5) out.push({ type: 'bridge', a: lo, b: sa, joinB: true });
+  out.push({ type: 'grand', a: sa, b: sb });
+  if (hi > sb + 5) out.push({ type: 'bridge', a: sb, b: hi, joinA: true });
+  crossing.span = out.find((s) => s.type === 'grand');
+  return out.sort((a, b) => a.a - b.a);
+}
+
 // Endless track: a tree of edges generated on demand ahead of the train.
 // Every junction splits into a left and a right branch that fan apart, so
 // there are no dead ends. New track keeps clear of the track already there
@@ -44,7 +61,10 @@ export class TrackNetwork {
     this.signs = new Set();
     this.onEdgeAdded = null;
     this.onEdgeRemoved = null;
-    this.blocked = null; // (x, z) => true where new track mustn't go (set by main.js: depot yards)
+    this.blocked = null; // (x, z) => true where new track mustn't go (set by main.js: depot yards, rivers and highways)
+    this.planCrossing = null; // (centre, tangent, rand) => a grand bridge's river or highway, or null if there's no room (main.js)
+    this.grandRand = mulberry32(seed ^ 0x5bd1e995); // (its own dice, so the rest of a seed's world stays the same)
+    this.grandEvery = 6; // edges between grand bridges, at least
     this.ballastMat = new THREE.MeshStandardMaterial({ map: gravelTexture(), roughness: 1 });
     this.railMat = new THREE.MeshStandardMaterial({ color: 0x9aa0aa, metalness: 0.8, roughness: 0.35 });
     this.sleeperMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 });
@@ -69,7 +89,9 @@ export class TrackNetwork {
 
   makeEdge(node, opts = {}) {
     const r = this.rand;
-    const L = opts.station ? 260 : opts.depot ? 320 : 170 + r() * 90;
+    // a grand bridge's line climbs up onto the bridge (rise) along long ramps either side of it
+    const rise = opts.grand ? THREE.MathUtils.clamp(26 - trackBaseHeight(node.pos.x, node.pos.z), 12, 18) : 0, ramp = rise * 16;
+    const L = opts.station ? 260 : opts.depot ? 320 : opts.grand ? 2 * ramp + 320 : 170 + r() * 90;
     const k0 = opts.branch ? opts.branch * 0.0065 : node.curv;
     // each line has a preferred heading; branches push theirs apart so they fan out
     const pref = node.pref + (opts.branch ? opts.branch * 0.7 : (r() - 0.5) * 0.3);
@@ -77,6 +99,7 @@ export class TrackNetwork {
     let curv;
     if (opts.branch) curv = (s) => (s < 120 ? mix(k0, 0, smooth(60, 120, s)) : mix(0, k1, smooth(120, L, s)));
     else if (opts.depot) curv = (s) => k0 * (1 - smooth(0, L * 0.15, s)) + k1 * smooth(L * 0.85, L, s); // long straight for the yard
+    else if (opts.grand) curv = (s) => k0 * (1 - smooth(0, L * 0.1, s)) + k1 * smooth(L * 0.9, L, s); // straight across the bridge
     else if (opts.station) curv = (s) => k0 * (1 - smooth(0, L * 0.3, s)) + k1 * smooth(L * 0.7, L, s); // straight middle
     else curv = (s) => mix(k0, k1, smooth(0, L, s));
 
@@ -84,7 +107,7 @@ export class TrackNetwork {
     // By the sea, one line follows the coast (a little way inland, so there's a beach); at junctions the
     // other branch heads off inland, and once it's well away from the sea it's free to wander.
     const follow = opts.branch === -1 ? false : (node.follow ?? true);
-    const canSteer = !opts.station && !opts.depot;
+    const canSteer = !opts.station && !opts.depot && !opts.grand;
     const path = (bend) => {
       const pts = [node.pos.clone()];
       let x = node.pos.x, z = node.pos.z, h = node.heading, endCurv = curv(L), steered = false;
@@ -130,18 +153,30 @@ export class TrackNetwork {
       const yMid = pts[Math.round(n / 2)].y;
       pts.forEach((p, i) => { p.y = mix(p.y, yMid, smooth(0, 6, i) * smooth(n, n - 6, i)); });
     }
+    let crossing = null;
+    if (opts.grand) {
+      // up onto the bridge, level across the middle
+      const m = Math.round(n / 2), deck = pts[m].y + rise;
+      pts.forEach((p, i) => { p.y = mix(p.y, deck, smooth(0, ramp, i * STEP) * smooth(L, L - ramp, i * STEP)); });
+      const t = pts[m + 1].clone().sub(pts[m - 1]).setY(0).normalize();
+      crossing = this.planCrossing?.(pts[m].clone(), t, this.grandRand);
+      if (!crossing) return null; // no room for its river or highway: plain track instead
+    }
     const e = new Edge(node, pts);
+    e.crossing = crossing;
     e.wantsStation = !!opts.station;
     e.wantsDepot = !!opts.depot;
     const ie = node.inEdge; // what the previous edge ends in (tunnel, bridge or open track)
     const prevEnd = ie?.spans.find((sp) => sp.b >= ie.length - 0.01)?.type ?? null;
     e.spans = findSpans(e, { ...opts, prevEnd });
+    if (crossing) e.spans = grandSpans(e, crossing);
     e.to = this.makeNode(pts[pts.length - 1].clone(), h, THREE.MathUtils.clamp(endCurv, -0.006, 0.006), steered ? h : pref,
       opts.branch ? 1 : node.sinceJunction + 1, opts.station ? 0 : node.sinceStation + 1);
     e.to.inEdge = e;
     // a line that has left the sea behind may follow the next coast it finds
     e.to.follow = follow || (biomeWeights(x, z).oceanW < 0.05);
     e.to.sinceDepot = opts.depot ? 0 : (node.sinceDepot ?? 3) + 1;
+    e.to.sinceGrand = opts.grand ? 0 : (node.sinceGrand ?? 4) + 1;
     return this.register(node, e);
   }
 
@@ -238,6 +273,13 @@ export class TrackNetwork {
       if (biomeWeights(node.pos.x, node.pos.z).oceanW > 0.3 && (node.follow ?? true)) node.defaultSide = node.left === node.outs[0] ? 'left' : 'right';
       if (node.inEdge) this.buildSign(node);
     } else {
+      // now and then a grand bridge, high over a big river with ships or a busy highway (in gentle
+      // country: not the mountains, the swamp or along the coast)
+      const grand = !depotFirst && clear && !afterDepot && (node.sinceGrand ?? 4) >= this.grandEvery &&
+        (w.mountain ?? 0) < 0.15 && (w.swamp ?? 0) < 0.3 && biomeWeights(node.pos.x, node.pos.z).oceanW < 0.1 &&
+        this.grandRand() < 0.45;
+      const g = grand && this.makeEdge(node, { grand: true, optional: true });
+      if (g) return;
       const station = !depotFirst && clear && !afterDepot && (node.sinceStation >= 4 || (node.sinceStation >= 2 && this.rand() < 0.5));
       const depot = depotFirst || (!station && depotOk && this.rand() < 0.35 + 0.55 * urge);
       // (a station or depot needs a straight run; if that's blocked, it's plain track here instead)
@@ -397,7 +439,10 @@ export class TrackNetwork {
     }
     inst.receiveShadow = true;
     this.add(e, inst);
-    for (const sp of e.spans) (sp.type === 'tunnel' ? buildTunnel : buildBridge)((o) => this.add(e, o), e, sp);
+    for (const sp of e.spans) {
+      if (sp.type === 'grand') continue; // built with its river or highway (crossings.js)
+      (sp.type === 'tunnel' ? buildTunnel : buildBridge)((o) => this.add(e, o), e, sp);
+    }
   }
 
   add(e, obj) { this.scene.add(obj); e.objects.push(obj); }
