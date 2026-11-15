@@ -48,7 +48,7 @@
     font-size: calc(var(--b) * .55); font-weight: 900; color: #fff; border: 5px solid rgba(255,255,255,.85); box-shadow: 0 6px 0 rgba(0,0,0,.25);
     transition: transform .1s, box-shadow .1s; touch-action: none; }
   .pad.down { transform: translateY(4px) scale(.94); box-shadow: 0 2px 0 rgba(0,0,0,.25); }
-  :root { --b: min(120px, 21vmin); --gap: 14px;
+  :root { --b: min(120px, 21vmin); --gap: 14px; --mm: min(210px, 30vmin);
     --l: max(var(--gap), env(safe-area-inset-left)); --r: max(var(--gap), env(safe-area-inset-right)); --bot: max(var(--gap), env(safe-area-inset-bottom)); }
   #go { right: var(--r); bottom: var(--bot); background: #2fbf4a; }
   #slow { left: var(--l); bottom: var(--bot); background: #e0453a; }
@@ -62,6 +62,12 @@
   body.touch #weather { right: var(--r); top: max(14px, env(safe-area-inset-top)); }
   /* phones held upright: not enough room for all four along the bottom, so the arrows go up a row */
   @media (max-width: 640px) { body.touch #arrows { bottom: calc(var(--bot) + var(--b) + var(--gap) * 2); } }
+  /* the minimap (M): round and see-through, bottom right (above the help line; beside ⬆ on touch screens) */
+  #minimap { position: fixed; right: 16px; bottom: 34px; width: var(--mm); height: var(--mm); border-radius: 50%; opacity: .72;
+    border: 4px solid rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
+  #map { right: calc(var(--r) + min(70px, 13vmin) + var(--gap)); top: calc(max(var(--gap), env(safe-area-inset-top)) + 64px); background: rgba(40,90,160,.6);
+    --b: min(70px, 13vmin); font-size: calc(var(--b) * .5); border-width: 3px; }
+  body.touch #minimap { right: calc(var(--r) + var(--b) + var(--gap)); bottom: var(--bot); }
   #help { position: fixed; right: 12px; bottom: 10px; font-size: 13px; color: rgba(0,0,0,.55); pointer-events: none; }
 </style>
 <script type="importmap">
@@ -81,7 +87,9 @@
 <div class="pad" id="go" data-key="ArrowUp">⬆</div>
 <div class="pad" id="toot" data-key=" ">📯</div>
 <div class="pad" id="cam" data-key="c">🎥</div>
-<div id="help">⬆ go · ⬇ slow · ⬅ ➡ pick track · space horn &amp; crossing lights · C camera · F fullscreen</div>
+<div class="pad" id="map" data-key="m">🗺️</div>
+<canvas id="minimap"></canvas>
+<div id="help">⬆ go · ⬇ slow · ⬅ ➡ pick track · space horn &amp; crossing lights · C camera · M map · F fullscreen</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

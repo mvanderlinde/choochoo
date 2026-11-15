@@ -12,6 +12,7 @@ import { DayNight } from './daynight.js';
 import { setClimateSeed } from './heights.js';
 import { setStartBiome } from './biomes.js';
 import { spanAt } from './structures.js';
+import { Minimap } from './minimap.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -79,7 +80,8 @@ const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
 const dayNight = new DayNight(scene, hourParam !== null ? Number(hourParam) % 24 : 9);
-window.game = { train, net, stations, terrain, roads, weather, dayNight, depots }; // handy for debugging in the console
+const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots);
+window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap }; // handy for debugging in the console
 
 // ---------- input ----------
 const held = new Set();
@@ -121,6 +123,7 @@ function press(key) {
     case 'ArrowRight': train.choose('right'); sound.click(); break;
     case 'ArrowUp': case 'ArrowDown': break;
     case 'c': case 'C': camMode = (camMode + 1) % CAM_MODES; break;
+    case 'm': case 'M': minimap.toggle(); break;
     case 'f': case 'F':
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen?.();
@@ -399,6 +402,7 @@ renderer.setAnimationLoop(() => {
   aR.classList.toggle('on', side === 'right');
 
   updateCamera(dt);
+  minimap.update();
   world.update(dt, camera);
   dayNight.update(dt, camera, weather.overcast ?? 0, tunnelBlend);
   train.steamShade = 1 - 0.6 * dayNight.night;

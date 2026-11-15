@@ -48,9 +48,10 @@ Add `?seed=123` to the URL to replay a particular world, `?hour=19` to start at 
 | Space | Toot toot! It also turns on the lights and lowers the arms at the next level crossing |
 | Any letter | Ding a bell |
 | C | Change camera (chase / orbit / cab / high) |
+| M | Show or hide the minimap |
 | F | Fullscreen |
 
-On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and the red ⬇ to slow down, and tap ⬅ / ➡ for the junctions, 📯 for the horn and 🎥 to change the camera. Tapping anywhere else rings the bell. Adding the page to the home screen makes it full screen. Add `?touch` to the URL to show the buttons on a computer.
+On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and the red ⬇ to slow down, and tap ⬅ / ➡ for the junctions, 📯 for the horn, 🎥 to change the camera and 🗺️ to show or hide the map. Tapping anywhere else rings the bell. Adding the page to the home screen makes it full screen. Add `?touch` to the URL to show the buttons on a computer.
 
 ## Code map
 - `src/noise.js`: shared noise and math helpers
@@ -71,6 +72,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/models.js`: steam locomotive, tender and coaches built from Three.js shapes
 - `src/world.js`: sky, water and clouds that follow the camera
 - `src/audio.js`: horn, chuffing, bell (synthesized, no audio files)
+- `src/minimap.js`: the round minimap in the corner (track, the way the train is going, stations, depots, water and biomes), toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
 
 Everything is procedural, so no asset downloads are needed. Station announcements use the browser's built-in speech voice. Three.js loads from the jsDelivr CDN, which means you need an internet connection.
