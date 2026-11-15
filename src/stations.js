@@ -105,6 +105,7 @@ const lampHalo = nightGlow(new THREE.SpriteMaterial({ map: glowTexture(), color:
 const lampGeo = new THREE.BoxGeometry(0.7, 0.18, 1.4);
 const postGeo = new THREE.CylinderGeometry(0.1, 0.13, 4.6, 8).translate(0, 2.3, 0);
 const lampHeadGeo = new THREE.SphereGeometry(0.32, 14, 10);
+const MAX_PASSENGERS = 10; // keeps the passenger list in the corner to one line
 const LIGHTS_PER_STATION = 2, LIGHT_POOL = 4; // real lights for the nearest stations only
 
 class Station {
@@ -231,8 +232,12 @@ class Station {
     const finish = () => { this.busy = false; hooks.done(this); };
     const onPlatform = (p, out) => { const q = p.clone().addScaledVector(this.s, out); q.y = this.platformTop; return q; };
 
-    // some passengers get off and walk into the station
-    const nOff = Math.min(train.passengers.length, 1 + Math.floor(r() * 3) + (train.passengers.length > 9 ? 2 : 0));
+    // some passengers get off and walk into the station: the fuller the train, the more get off,
+    // and always enough to make room for everyone waiting (up to MAX_PASSENGERS on board)
+    const onBoard = train.passengers.length;
+    let nOff = onBoard ? Math.max(1, Math.round(onBoard * (0.4 + r() * 0.4))) : 0;
+    nOff = Math.min(onBoard, Math.max(nOff, onBoard + this.waiting.length - MAX_PASSENGERS));
+    const room = MAX_PASSENGERS - (onBoard - nOff);
     for (let i = 0; i < nOff; i++) {
       const door = doors[Math.floor(r() * doors.length)];
       pending++;
@@ -246,8 +251,9 @@ class Station {
         p.walkTo([onPlatform(door, 1.4), exit], (pp) => { this.removePerson(pp); if (--pending === 0) finish(); });
       });
     }
-    // everyone waiting walks to the nearest door and gets on
-    this.waiting.forEach((p, i) => {
+    // the people waiting walk to the nearest door and get on (anyone who doesn't fit waits for the next train)
+    const boarding = this.waiting.slice(0, room);
+    boarding.forEach((p, i) => {
       pending++;
       let best = doors[0];
       for (const d of doors) if (d.distanceTo(p.group.position) < best.distanceTo(p.group.position)) best = d;
@@ -262,7 +268,7 @@ class Station {
         });
       });
     });
-    this.waiting = [];
+    this.waiting = this.waiting.slice(room);
     if (pending === 0) finish();
     return true;
   }
