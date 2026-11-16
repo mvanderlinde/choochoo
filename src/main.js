@@ -107,6 +107,17 @@ function useTouch() {
 startEl.innerHTML = '🚂 Choo Choo!<small>Click or press any key to play</small>';
 if (new URLSearchParams(location.search).has('touch') || matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches) useTouch();
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') useTouch(); sound.ctx?.resume?.(); }, true);
+// no zooming at all: iOS Safari ignores user-scalable=no, so stop pinches and double-tap zoom here
+// (the buttons use pointer events, which still arrive)
+for (const g of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(g, (e) => e.preventDefault(), { passive: false });
+addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+let lastTouchEnd = 0;
+addEventListener('touchend', (e) => {
+  const now = performance.now();
+  if (now - lastTouchEnd < 400) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
+addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 function start() {
   if (started) return;
   started = true;
