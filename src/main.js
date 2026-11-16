@@ -128,6 +128,8 @@ function start() {
   setTimeout(() => sound.horn(), 1100);
 }
 startEl.addEventListener('click', start);
+// added to the home screen, the game still opens with no connection (see sw.js)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let camMode = 0;
 const CAM_MODES = 4;

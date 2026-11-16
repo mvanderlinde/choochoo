@@ -62,7 +62,7 @@ Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get gran
 | M | Show or hide the minimap |
 | F | Fullscreen |
 
-On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and the red ⬇ to slow down, and tap ⬅ / ➡ for the junctions, 📯 for the horn, 🎥 to change the camera and 🗺️ to show or hide the map. Tapping anywhere else rings the bell. Adding the page to the home screen makes it full screen. Add `?touch` to the URL to show the buttons on a computer.
+On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and the red ⬇ to slow down, and tap ⬅ / ➡ for the junctions, 📯 for the horn, 🎥 to change the camera and 🗺️ to show or hide the map. Tapping anywhere else rings the bell. It can be added to the home screen like an app (on an iPhone or iPad: Share, then Add to Home Screen): it gets its own train icon, opens full screen, and works without a connection once it has been opened once. Add `?touch` to the URL to show the buttons on a computer.
 
 ## Code map
 - `src/noise.js`: shared noise and math helpers
@@ -88,5 +88,6 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/audio.js`: horn, chuffing, bell (synthesized, no audio files)
 - `src/minimap.js`: the round minimap in the corner (track, the way the train is going, stations, depots, water and biomes), toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
+- `manifest.webmanifest`, `sw.js` and `icons/`: what lets the game be added to the home screen as an app: its name, icon (`icons/icon.svg`, with PNGs rendered from it) and the offline copy (network first, falling back to the last version fetched)
 
 Everything is procedural, so no asset downloads are needed. Station announcements use the browser's built-in speech voice. Three.js loads from the jsDelivr CDN, which means you need an internet connection.
