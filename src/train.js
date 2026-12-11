@@ -27,6 +27,7 @@ export class Train {
     this.cars[this.cars.length - 1].tail.visible = true;
     this.dirt = new Dirt(this.cars);
     this.ds = 0;
+    this.grade = 0; // how steeply the engine is climbing (rise over run; negative going downhill)
 
     this.puffs = [];
     const tex = puffTexture();
@@ -84,7 +85,9 @@ export class Train {
   }
 
   update(dt, throttle) {
-    if (throttle > 0) this.speed = Math.min(MAX_SPEED, this.speed + ACCEL * dt);
+    // up a steep mountain grade the engine can't go as fast (down to about 2/3 speed at 10%)
+    const top = MAX_SPEED * (1 - Math.min(0.1, Math.max(0, this.grade)) * 3.4);
+    if (throttle > 0) this.speed = this.speed > top ? Math.max(top, this.speed - 2 * dt) : Math.min(top, this.speed + ACCEL * dt);
     else if (throttle < 0) this.speed = Math.max(0, this.speed - BRAKE * dt);
     const ds = this.ds = this.speed * dt;
     this.d += ds;
@@ -105,13 +108,14 @@ export class Train {
       car.group.position.y += RAIL_TOP;
       pf.y += RAIL_TOP;
       car.group.lookAt(pf);
+      if (car === this.loco) this.grade = (pf.y - pb.y) / Math.max(0.1, Math.hypot(pf.x - pb.x, pf.z - pb.z));
       for (const w of car.wheels) w.mesh.rotation.x += ds / w.r;
     }
     this.updateSteam(dt);
   }
 
   updateSteam(dt) {
-    this.puffTimer += dt * (1.5 + this.speed * 0.6);
+    this.puffTimer += dt * (1.5 + this.speed * 0.6) * (1 + Math.max(0, this.grade) * 8); // puffing hard up the hills
     while (this.puffTimer >= 1) {
       this.puffTimer -= 1;
       const p = this.puffs.find((p) => !p.s.visible);

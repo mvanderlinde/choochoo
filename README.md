@@ -25,7 +25,7 @@ The world is made of big biomes, roughly a minute of riding each, that blend int
 - **Christmas:** decorated Christmas trees, snowmen and lots of snowfall. Its towns are the North Pole: red, green and gingerbread houses with coloured lights, a striped North Pole signpost, a giant Christmas tree with presents, candy canes, Santa's Workshop, and reindeer (including one with a red nose) with Santa's sleigh.
 - **Swamp:** murky pools, willows, dead trees, reeds, lily pads and mist.
 - **Rainforest:** big jungly hills, palms, ferns and frequent rain.
-- **Mountains:** each mountain region is a big massif, and the line climbs right up its slopes on steep grades, with drops beside the track, viaducts over gullies, and tunnels through the peaks that stick up. The upper slopes are snowy. Its towns are ski villages: wooden chalets with balconies and steep snowy roofs, a chairlift with people riding up the mountain, and skiers zig-zagging down the run beside it.
+- **Mountains:** each mountain region is a huge massif with a cluster of jagged snowy summits in the middle, 500 to 700 m high, and lakes in the valleys at its foot. The line winds its way up the mountainside on a steep 10% grade, with a rack rail up the middle of the steep bits. The engine slows down, puffs harder and chuffs louder going up. It climbs on ledges above the drops, over tall viaducts across the gullies and through the odd tunnel, about 300 m up to a high shoulder (often up in the clouds). It runs round below the summits for a while, then winds back down. There are no junctions on the way up or round the top; at the foot of a mountain, one way heads up it and the other off round it. Up high the haze clears, so you can see right out over the valleys to the land and mountains kilometres away. The forest stops at the tree line, and the upper slopes are snowy. Its towns are ski villages: wooden chalets with balconies and steep snowy roofs, a chairlift with people riding up the mountain, and skiers zig-zagging down the run beside it.
 - **Ocean:** the line follows a long beach beside the open sea, with palms, sailboats and lighthouses.
 
 Station names suit the biome they're in: Pumpkin Patch in autumn, Jingle Bell Junction at Christmas, Froggy Falls in the swamp, Toucan Town in the rainforest, Eagle Peak in the mountains, Seashell Shore by the sea, and so on.
@@ -69,9 +69,10 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/biomes.js`: the biome regions (jittered cells with blended borders) and the ocean coastlines
 - `src/heights.js`: the endless height field built from the biomes (hills, peaks, swamp pools, beaches, lakes), the line's height and the climate
 - `src/flora.js`: trees, plants and props for each biome, and which grow where
-- `src/tracks.js`: endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs
+- `src/tracks.js`: endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs; never steeper than `GRADE`, and in the mountains it steers across the slopes to climb (and go round the top, and back down)
 - `src/terrain.js`: 200 m terrain tiles built around the train, each with biome-coloured ground, plants, rocks, lighthouses and town buildings
 - `src/structures.js`: tunnels (portals and lining) and bridges (deck, piers and abutments), and where they go
+- `src/farland.js`: the far-off land beyond the terrain tiles, about 10 km across and much less detailed, rebuilt round the train a few rows a frame and sunk out of sight under the tiles
 - `src/crossings.js`: grand crossings: plans the river or highway corridor across the line (carved into the land via `carvers` in `heights.js`), and runs the ships and the highway traffic
 - `src/grandbridges.js`: the six grand bridge designs and their stone-arch approaches, merged into one mesh per material
 - `src/ships.js`: the big ships for the rivers

@@ -119,8 +119,11 @@ export class Weather {
     this.scene.fog.color.copy(hor);
     this.scene.background.copy(hor);
     const heavy = Math.max(s.rain, s.snowfall, s.mist * 0.8);
-    this.scene.fog.near = mix(250, 70, heavy);
-    this.scene.fog.far = mix(820, 380, heavy);
+    // the haze thins the higher up the camera is, so from up the mountains you can see for miles
+    const view = 1 + Math.min(3.2, Math.max(0, (camera.position.y - 45) / 85));
+    this.view = this.view ? mix(this.view, view, Math.min(1, dt * 1.5)) : view;
+    this.scene.fog.near = mix(250, 70, heavy) * mix(1, this.view, 1 - heavy * 0.7);
+    this.scene.fog.far = mix(820, 380, heavy) * mix(1, this.view, 1 - heavy * 0.7);
     // the one directional light is the sun by day and the moon by night
     const sunI = mix(2.6, 0.7, overcast);
     this.sun.intensity = dn.sunK * sunI + dn.moonK * mix(0.55, 0.15, overcast);

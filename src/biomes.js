@@ -35,7 +35,8 @@ function cell(i, j) {
   const a = centre ? (r() < 0.5 ? 0 : Math.PI) : r() * Math.PI * 2;
   c = {
     biome,
-    x: (i + (centre ? 0 : (r() * 2 - 1) * JITTER)) * CELL + (centre ? 45 * Math.cos(a) : 0), // start ~45 m inland
+    // (start ~45 m inland by the sea; in the mountains, down on their lower slopes, below the summits)
+    x: (i + (centre ? 0 : (r() * 2 - 1) * JITTER)) * CELL + (centre ? (biome === 'mountain' ? 1000 : 45 * Math.cos(a)) : 0),
     z: (j + (centre ? 0 : (r() * 2 - 1) * JITTER)) * CELL,
     dx: Math.cos(a), dz: Math.sin(a), // ocean: direction out to sea
   };
@@ -70,18 +71,20 @@ export function biomeWeights(x, z, soft = SOFT) {
   return { w, ocean, oceanW: w.ocean ?? 0 };
 }
 
-// Distance to the middle of the nearest mountain region (for the big smooth massif the line climbs).
-// (straight-line distance, without the border wiggles, so the slopes stay gentle)
-export function mountainCentreDistance(x, z) {
-  const wx = x, wz = z;
-  const ci = Math.round(wx / CELL), cj = Math.round(wz / CELL);
-  let best = Infinity;
+// The middle of the nearest mountain region (for the big smooth massif the line climbs), and how far
+// away it is (straight-line distance, without the border wiggles, so the slopes stay gentle).
+export function mountainCentre(x, z) {
+  const ci = Math.round(x / CELL), cj = Math.round(z / CELL);
+  let best = { x: 0, z: 0, d: Infinity };
   for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) {
     const c = cell(ci + di, cj + dj);
-    if (c.biome === 'mountain') best = Math.min(best, Math.hypot(wx - c.x, wz - c.z));
+    if (c.biome !== 'mountain') continue;
+    const d = Math.hypot(x - c.x, z - c.z);
+    if (d < best.d) best = { x: c.x, z: c.z, d };
   }
   return best;
 }
+export const mountainCentreDistance = (x, z) => mountainCentre(x, z).d;
 
 // Ocean regions: signed distance from the coastline (negative = land, positive = sea).
 export function coastDistance(c, x, z) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { gravelTexture, arrowTexture } from './textures.js';
-import { trackBaseHeight, smooth, mix, mulberry32, biomeWeights } from './heights.js';
-import { coastDistance } from './biomes.js';
+import { gravelTexture, arrowTexture, rackTexture } from './textures.js';
+import { trackBaseHeight, naturalHeight, smooth, mix, mulberry32, biomeWeights, massifUp } from './heights.js';
+import { coastDistance, mountainCentre } from './biomes.js';
 import { findSpans, trackMode, sweep, rightOf, buildTunnel, buildBridge } from './structures.js';
 
 // A grand bridge's spans: the bridge over the middle of the edge covers at least what its design
@@ -34,6 +34,18 @@ const CLEAR = 22;        // new track keeps at least this far from other track (
 // extra curvature to try when the planned line is blocked (the last few are sharp, for when it's boxed in)
 const BENDS = [0, 0.002, -0.002, 0.004, -0.004, 0.006, -0.006, 0.009, -0.009, 0.012, -0.012];
 const V3 = THREE.Vector3;
+// Mountain railway: the steepest the line climbs (10%; the steep parts get a rack rail). In the
+// mountains it steers to keep within that, winding round and round the massif as it climbs.
+export const GRADE = 0.1;
+const RACK = 0.055; // grades steeper than this get the rack rail
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// the height the line would like to be at
+const guide = trackBaseHeight;
+// which way is uphill for the line, and how steep (gy: the guide height at x, z)
+function slope(x, z, gy) {
+  const gx = (guide(x + 8, z) - gy) / 8, gz = (guide(x, z + 8) - gy) / 8;
+  return { up: Math.atan2(gx, gz), g: Math.hypot(gx, gz) };
+}
 
 class Edge {
   constructor(from, pts) {
@@ -68,6 +80,7 @@ export class TrackNetwork {
     this.ballastMat = new THREE.MeshStandardMaterial({ map: gravelTexture(), roughness: 1 });
     this.railMat = new THREE.MeshStandardMaterial({ color: 0x9aa0aa, metalness: 0.8, roughness: 0.35 });
     this.sleeperMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 });
+    this.rackMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.6, roughness: 0.5, map: rackTexture() });
     this.postMat = new THREE.MeshStandardMaterial({ color: 0x777777 });
     this.sleeperGeo = new THREE.BoxGeometry(2.5, 0.16, 0.28);
     this.postGeo = new THREE.CylinderGeometry(0.15, 0.15, 6, 8);
@@ -79,7 +92,7 @@ export class TrackNetwork {
 
   // Creates the first node and the first edge (always a station, so the ride starts at one).
   start() {
-    const root = this.makeNode(new V3(0, trackBaseHeight(0, 0), 0), 0, 0, 0, 0, 0);
+    const root = this.makeNode(new V3(0, guide(0, 0), 0), 0, 0, 0, 0, 0);
     return this.makeEdge(root, { station: true });
   }
 
@@ -108,12 +121,48 @@ export class TrackNetwork {
     // other branch heads off inland, and once it's well away from the sea it's free to wander.
     const follow = opts.branch === -1 ? false : (node.follow ?? true);
     const canSteer = !opts.station && !opts.depot && !opts.grand;
+    // Up in the mountains the line climbs (climb 1) until it's up on the massif's high shoulder, goes
+    // round below the summits for a while (2), then heads back down (-1). At a junction at the foot of
+    // the mountain, one way heads up it and the other off round it (3).
+    // (the massif's lower slopes spill out over the mountain region's edges)
+    const mw = biomeWeights(node.pos.x, node.pos.z).w.mountain ?? 0, foot = massifUp(node.pos.x, node.pos.z);
+    let climb0 = node.climb ?? 0, ring0 = node.ring ?? 0;
+    if (mw < 0.15 && foot < 0.2) climb0 = 0;
+    else if ((mw > 0.4 || foot > 0.35) && climb0 === 0) climb0 = 1;
+    if (opts.branch === -1 && climb0 === 1) climb0 = 3; // (3: round the mountain, not up it)
     const path = (bend) => {
       const pts = [node.pos.clone()];
-      let x = node.pos.x, z = node.pos.z, h = node.heading, endCurv = curv(L), steered = false;
+      let x = node.pos.x, z = node.pos.z, h = node.heading, endCurv = curv(L), steered = false, climb = climb0, ring = ring0, gy = guide(x, z), ty = node.pos.y;
       for (let i = 1; i <= n; i++) {
         let dh = curv(i * STEP) * STEP;
         if (canSteer) {
+          // keep the grade climbable: never straight up or down a steep slope, but across it at an
+          // angle (and while climbing or heading back down, as steeply as it can)
+          const { up, g } = slope(x, z, gy);
+          const high = climb > 0 ? massifUp(x, z) : 0;
+          if (climb === 1 && high > 0.75 && g < 0.06 && gy - ty < 8) { climb = 2; ring = 450 + this.rand() * 700; } // made it up: now round the top
+          if (climb === 2 && (ring -= STEP) <= 0) climb = -1; // and back down
+          if (climb === 2) {
+            // round the shoulder, below the summits: across the way to the middle, keeping about level with it
+            const c = mountainCentre(x, z), rx = (x - c.x) / c.d, rz = (z - c.z) / c.d;
+            const cur = h + dh, tA = Math.atan2(rz, -rx), tB = Math.atan2(-rz, rx);
+            const tang = Math.abs(wrap(tA - cur)) < Math.abs(wrap(tB - cur)) ? tA : tB;
+            const out = THREE.MathUtils.clamp((high - 0.83) * 10, -0.6, 0.6); // (outwards if it's creeping up into the summits)
+            const want = Math.atan2(Math.sin(tang) + rx * out, Math.cos(tang) + rz * out);
+            dh = THREE.MathUtils.clamp(wrap(want - h), -0.05, 0.05) * (bend ? 0.3 : 1); // (instead of the planned curve)
+            steered = true;
+          } else if (g > GRADE * 0.7 || (climb !== 0 && g > 0.02)) {
+            const cur = h + dh, a = wrap(cur - up), side = a < 0 ? -1 : 1;
+            // (one way out of a junction heads down for a bit, so the two don't run into each other)
+            const down = climb === -1 || (opts.branch === -1 && i * STEP < 250);
+            // Within 85% of GRADE, the land may rise or fall along the way, but less while the line is behind
+            // it (below it going up, above it going down), so it catches up and comes out into the open.
+            const lag = gy - ty, steep = (behind) => Math.max(0.015, GRADE * 0.85 - Math.max(0, behind) / 25);
+            const lo = Math.acos(Math.min(1, steep(lag) / g)), hi = Math.PI - Math.acos(Math.min(1, steep(-lag) / g));
+            const want = up + side * (climb === 1 ? lo : down ? hi : THREE.MathUtils.clamp(Math.abs(a), lo, hi));
+            dh = THREE.MathUtils.clamp(wrap(want - h), -0.05, 0.05) * (bend ? 0.3 : 1); // (instead of the planned curve)
+            steered = true;
+          }
           const bw = biomeWeights(x, z);
           const sd = bw.ocean && bw.oceanW > 0.15 ? coastDistance(bw.ocean, x, z) : 0;
           if (bw.ocean && bw.oceanW > 0.15 && (follow || sd > -350)) {
@@ -134,9 +183,11 @@ export class TrackNetwork {
         if (i === n) endCurv = dh / STEP;
         x += Math.sin(h) * STEP;
         z += Math.cos(h) * STEP;
-        pts.push(new V3(x, trackBaseHeight(x, z), z));
+        gy = guide(x, z);
+        ty += THREE.MathUtils.clamp(gy - ty, -GRADE * STEP, GRADE * STEP); // (where the line will be: see below)
+        pts.push(new V3(x, gy, z));
       }
-      return { pts, x, z, h, endCurv, steered, hits: this.clash(node, pts) };
+      return { pts, x, z, h, endCurv, steered, climb, ring, hits: this.clash(node, pts) };
     };
     // Lay the planned line if it's clear of other track; if not, bend it one way or the other.
     // Station and depot lines must be straight, so they don't bend (the caller lays plain track instead).
@@ -147,7 +198,20 @@ export class TrackNetwork {
       if (!p.hits) break;
     }
     if (best.hits && opts.optional) return null;
-    const { pts, x, z, h, endCurv, steered } = best;
+    const { pts, x, z, h, endCurv, steered, climb, ring } = best;
+    // The line follows the lie of the land, but never steeper than GRADE: where the land is steeper it
+    // falls behind (into a cutting or tunnel going up, onto an embankment or bridge going down).
+    pts[0].y = node.pos.y;
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1].y;
+      pts[i].y = prev + THREE.MathUtils.clamp(pts[i].y - prev, -GRADE * STEP, GRADE * STEP);
+    }
+    for (let pass = 0; pass < 2; pass++) { // round off the changes of grade
+      const y = pts.map((p) => p.y);
+      for (let i = 1; i < pts.length - 1; i++) pts[i].y = (y[i - 1] + 2 * y[i] + y[i + 1]) / 4;
+    }
+    // a station up in the mountains sits on the level (the line catches up again after it)
+    if (opts.station && mw > 0.15) for (const p of pts) p.y = node.pos.y;
     if (opts.depot) {
       // the yard is flat, so level the middle of the line through it too
       const yMid = pts[Math.round(n / 2)].y;
@@ -177,6 +241,7 @@ export class TrackNetwork {
     e.to.follow = follow || (biomeWeights(x, z).oceanW < 0.05);
     e.to.sinceDepot = opts.depot ? 0 : (node.sinceDepot ?? 3) + 1;
     e.to.sinceGrand = opts.grand ? 0 : (node.sinceGrand ?? 4) + 1;
+    e.to.climb = climb; e.to.ring = ring;
     return this.register(node, e);
   }
 
@@ -244,7 +309,12 @@ export class TrackNetwork {
     if (node.outs.length) return;
     // no junctions or stations in (or just after) a tunnel or on a bridge
     const ie = node.inEdge;
-    const clear = !ie || !ie.spans.some((s) => s.b > ie.length - 60);
+    // (nor down in a deep cutting, where a tunnel is about to start, or where the line has fallen behind
+    // the lie of the land climbing a mountain)
+    const { x: nx, y: ny, z: nz } = node.pos;
+    const clear = (!ie || !ie.spans.some((s) => s.b > ie.length - 60)) && naturalHeight(nx, nz) - ny < 8 && Math.abs(guide(nx, nz) - ny) < 6;
+    // a station needs a straight, level run: not on a steep mountainside
+    const level = slope(nx, nz, guide(nx, nz)).g < 0.12;
     // and a stretch of plain track after a depot, once its yard loop has rejoined the main line
     const afterDepot = !!ie?.wantsDepot;
     // now and then a train depot (not up in the mountains, and away from stations), and a lot more often
@@ -257,7 +327,9 @@ export class TrackNetwork {
     // a dirty train's depot jumps the queue, before the next junction or station
     // (only rolled when dirty, so a clean train gets the same world for a seed as before)
     const depotFirst = depotOk && urge > 0 && this.rand() < urge;
-    const junction = !depotFirst && clear && !afterDepot && node.sinceJunction >= 2 && (node.sinceJunction >= 3 || this.rand() < 0.5);
+    // (no junctions on the way up a mountain or round its top: a line heading off down from there would
+    // run into the line below as it winds its way up)
+    const junction = !depotFirst && clear && !afterDepot && node.climb !== 1 && node.climb !== 2 && node.sinceJunction >= 2 && (node.sinceJunction >= 3 || this.rand() < 0.5);
     if (junction) {
       // each branch only if it has room; with room for just one there's no junction after all
       const a = this.makeEdge(node, { branch: 1, optional: true });
@@ -280,7 +352,7 @@ export class TrackNetwork {
         this.grandRand() < 0.45;
       const g = grand && this.makeEdge(node, { grand: true, optional: true });
       if (g) return;
-      const station = !depotFirst && clear && !afterDepot && (node.sinceStation >= 4 || (node.sinceStation >= 2 && this.rand() < 0.5));
+      const station = !depotFirst && clear && level && !afterDepot && (node.sinceStation >= 4 || (node.sinceStation >= 2 && this.rand() < 0.5));
       const depot = depotFirst || (!station && depotOk && this.rand() < 0.35 + 0.55 * urge);
       // (a station or depot needs a straight run; if that's blocked, it's plain track here instead)
       const e = (station || depot) && this.makeEdge(node, { station, depot, optional: true }) ||
@@ -439,6 +511,20 @@ export class TrackNetwork {
     }
     inst.receiveShadow = true;
     this.add(e, inst);
+    // a rack rail up the middle of the steep bits, for the engine's cog wheel to climb by
+    let run = null;
+    const rack = (a, b) => {
+      if (b - a < 4) return;
+      const m = new THREE.Mesh(sweep(samples.slice(a, b + 1), [[-0.1, 0.1], [-0.1, 0.26], [0.1, 0.26], [0.1, 0.1]], 2.5), this.rackMat);
+      m.receiveShadow = true;
+      this.add(e, m);
+    };
+    for (let i = 0; i < samples.length; i++) {
+      const j = Math.min(samples.length - 1, i + 3), k = Math.max(0, i - 3);
+      const steep = Math.abs(samples[j].p.y - samples[k].p.y) > RACK * (samples[j].d - samples[k].d);
+      if (steep && run === null) run = i;
+      if ((!steep || i === samples.length - 1) && run !== null) { rack(run, i); run = null; }
+    }
     for (const sp of e.spans) {
       if (sp.type === 'grand') continue; // built with its river or highway (crossings.js)
       (sp.type === 'tunnel' ? buildTunnel : buildBridge)((o) => this.add(e, o), e, sp);

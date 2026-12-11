@@ -42,12 +42,13 @@ export function findSpans(e, opts) {
     e.pointAt(d, p);
     const diff = naturalHeight(p.x, p.z) - p.y;
     let type = diff > TUNNEL_ABOVE ? 'tunnel' : diff < -BRIDGE_BELOW ? 'bridge' : null;
+    const open = diff < 0; // (no joining two tunnels across a dip where the land falls below the line)
     if (opts.branch && d < 70) type = null; // keep junctions in the open
     // A tunnel or bridge may only run right from the start of an edge if it carries on from the
     // previous edge. Otherwise start it a little way in, so it gets its portal / abutment.
     if (d < 12 && type && type !== opts.prevEnd) type = null;
     if (d === 0 && opts.prevEnd) type = opts.prevEnd; // ...and one that does carry on gets its exit here at the latest
-    pts.push({ d, type });
+    pts.push({ d, type, diff, open });
     if (d >= e.length) break;
   }
   const raw = [];
@@ -55,13 +56,16 @@ export function findSpans(e, opts) {
     if (!pts[i].type) continue;
     let j = i;
     while (j + 1 < pts.length && pts[j + 1].type === pts[i].type) j++;
-    const sp = { type: pts[i].type, a: pts[i].d, b: pts[j].d };
+    const sp = { type: pts[i].type, a: pts[i].d, b: pts[j].d, high: Math.max(...pts.slice(i, j + 1).map((q) => q.diff)) };
     const prev = raw[raw.length - 1];
-    if (prev && prev.type === sp.type && sp.a - prev.b < 45) prev.b = sp.b; // join two close tunnels/bridges
+    const dip = sp.type === 'tunnel' && pts.some((q) => q.d > prev?.b && q.d < sp.a && q.open);
+    if (prev && prev.type === sp.type && sp.a - prev.b < 45 && !dip) { prev.b = sp.b; prev.high = Math.max(prev.high, sp.high); } // join two close tunnels/bridges
     else raw.push(sp);
     i = j;
   }
-  return raw.filter((sp) => sp.a === 0 || sp.b === e.length || sp.b - sp.a >= MIN_SPAN);
+  // (a short way through a tall crag is still a tunnel, rather than a slot cut through it)
+  return raw.filter((sp) => sp.a === 0 || sp.b === e.length || sp.b - sp.a >= MIN_SPAN || (sp.type === 'tunnel' && sp.high > 30))
+    .map(({ high, ...sp }) => sp);
 }
 
 export function spanAt(e, d) { return e.spans?.find((s) => d >= s.a && d <= s.b) ?? null; }
@@ -153,6 +157,11 @@ function archPath(path, r = ARCH_R) {
 export function buildTunnel(add, e, span) {
   const m = mats();
   const samples = samplesBetween(e, span.a, span.b);
+  // where the tunnel carries on into the next edge, run the lining on a little past the end of this
+  // one, so there's no crack where the two meet at a slight angle
+  const past = (S, k) => ({ ...S, d: S.d + k, p: S.p.clone().addScaledVector(S.t, k) });
+  if (span.a === 0) samples.unshift(past(samples[0], -1.5));
+  if (span.b >= e.length - 0.01) samples.push(past(samples[samples.length - 1], 1.5));
   // tube lining
   const prof = [[-2.4, -0.7], [-ARCH_R, -0.7], [-ARCH_R, ARCH_Y]]; // floor beside the ballast, then wall
   for (let i = 1; i < 12; i++) {

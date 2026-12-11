@@ -22,6 +22,15 @@ export function gravelTexture() {
   }, true);
 }
 
+// the rack rail's teeth (four per repeat, along u)
+export function rackTexture() {
+  return canvasTex(64, 8, (g, w, h) => {
+    g.fillStyle = '#5a5e64'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#c8ccd2';
+    for (let i = 0; i < 4; i++) g.fillRect(i * 16 + 3, 0, 9, h);
+  }, true);
+}
+
 export function windowTexture() {
   return canvasTex(128, 128, (g) => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, 128, 128);

@@ -9,15 +9,19 @@ export { biomeWeights };
 export function mountainMask(x, z) { return biomeWeights(x, z).w.mountain ?? 0; }
 
 // ---------- the height the track bed follows ----------
+const MASSIF = 300;
+// 0 at the foot of a mountain massif, 1 on top
+export const massifUp = (x, z) => smooth(1600, 250, mountainCentreDistance(x, z));
 const gentle = (x, z) => 10 + fbm(x / 700 + 0.13, z / 700 + 0.29, 2, 13.7) * 10;
 const TRACK_BASE = {
   meadow: gentle, autumn: gentle, winter: gentle, christmas: gentle,
   rainforest: (x, z) => 13 + fbm(x / 700 + 0.13, z / 700 + 0.29, 2, 13.7) * 14,
   swamp: () => 4.6,
   ocean: () => 5,
-  // up the mountains: each mountain region is one big massif that rises towards its middle, and the
-  // line climbs right up its slopes on steep grades (and back down the other side)
-  mountain: (x, z) => 20 + 78 * smooth(1350, 200, mountainCentreDistance(x, z)) * (0.85 + 0.3 * fbm(x / 900, z / 900, 2, 14.9)),
+  // up the mountains: each mountain region is one huge massif, and the line winds its way right up it
+  // on steep grades (see GRADE in tracks.js) to a high shoulder about 300 m up, round below the
+  // summits, and back down
+  mountain: (x, z) => 20 + MASSIF * smooth(0, 0.75, massifUp(x, z)) * (0.85 + 0.3 * fbm(x / 900, z / 900, 2, 14.9)),
 };
 
 function trackBase(bw, x, z) {
@@ -47,12 +51,22 @@ const LAND = {
   },
   // flat and boggy, with lots of murky pools just below the water line
   swamp: (b, x, z) => WATER_Y - 0.7 + fbm(x / 45, z / 45, 3, 71.3) * 3.2 + fbm(x / 300, z / 300, 2, 72.9) * 1.0,
-  // the mountainside the line climbs: ridges and gullies (cuttings, embankments, bridges over the
-  // drops), plus sharp peaks sticking up that the line tunnels through
+  // the massif the line climbs (b, its height here): gullies down its slopes (tall bridges over
+  // them), the odd spur and craggy outcrop (cuttings and short tunnels), and lakes down in the valleys
+  // at its foot. In the middle, above the shoulder the line runs round, the great jagged snowy
+  // summits tower up another few hundred metres.
   mountain: (b, x, z) => {
-    const peak = Math.max(0, perlin.noise(x / 190, z / 190, 3.3) - 0.22);   // separate peaks, about a fifth of the land
+    const up = massifUp(x, z);
+    const rg = 1 - Math.abs(perlin.noise(x / 260, z / 260, 3.3));
+    const gullies = -smooth(0.8, 0.97, rg) * mix(15, 55, up); // narrow clefts down the mountainside
+    // the summits: a cluster of great rocky peaks and spires, on ridges running out from the middle
+    const summit = smooth(0.88, 1, up);
+    const crest = 1 - Math.abs(perlin.noise(x / 300, z / 300, 9.1)), spire = 1 - Math.abs(perlin.noise(x / 110, z / 110, 4.4));
+    const peaks = summit * (40 + summit * (90 + 260 * crest ** 3 + 70 * spire ** 2));
     const crag = Math.max(0, perlin.noise(x / 60, z / 60, 8.8) - 0.3);
-    return b - 1.5 + fbm(x / 220, z / 220, 3, 1.7) * 18 + peak * peak * 900 + crag * 40;
+    const h = b - 2 + fbm(x / 220, z / 220, 3, 1.7) * 12 + gullies + peaks + crag * 18;
+    const lake = smooth(0.22, 0.32, fbm(x / 600 + 0.5, z / 600 + 0.5, 2, 21.1) * smooth(0.3, 0.05, up)); // (with steep shores)
+    return mix(h, -8, lake);
   },
   // a long beach, then the open sea
   ocean: (b, x, z, bw) => {

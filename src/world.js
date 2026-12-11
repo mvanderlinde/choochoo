@@ -6,7 +6,7 @@ export const SKY_TOP = 0x2f7fe0, SKY_HORIZON = 0xcfe6ff;
 
 export function createWorld(scene) {
   const sky = buildSky(scene);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(10000, 10000).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x2f86d0, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.88 }));
   water.position.y = WATER_Y;
   water.receiveShadow = true;

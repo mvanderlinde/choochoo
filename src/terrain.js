@@ -8,6 +8,9 @@ import { nightGlow } from './daynight.js';
 
 // Infinite terrain in square chunks that are built around the train and dropped behind it.
 const C = 200, SEG = 40, R = 4;
+export const CHUNK = C, CHUNK_R = R; // (tiles out to R either side of the train's: the far land starts beyond)
+// up the mountains: forest up to the tree line, bare rock and meadow above it, snow from the snow line
+export const TREE_LINE = 215, SNOW_LINE = 245;
 const V3 = THREE.Vector3;
 
 export { coloredGeo };
@@ -17,7 +20,7 @@ const GROUND = {
   meadow: [0x5aa64a, 0x86c95a], autumn: [0x8f9a3c, 0xc49a46], winter: [0x5aa64a, 0x86c95a], christmas: [0x5aa64a, 0x86c95a],
   swamp: [0x4a5a2a, 0x6a6432], rainforest: [0x2c8a34, 0x4cae3a], mountain: [0x5a9446, 0x7fb256], ocean: [0x8fbf5e, 0xb8c873],
 };
-const GROUND_C = Object.fromEntries(Object.entries(GROUND).map(([b, [p, q]]) => [b, [new THREE.Color(p), new THREE.Color(q)]]));
+export const GROUND_C = Object.fromEntries(Object.entries(GROUND).map(([b, [p, q]]) => [b, [new THREE.Color(p), new THREE.Color(q)]]));
 
 export class Terrain {
   constructor(scene, net, stations, roads) {
@@ -164,7 +167,7 @@ export class Terrain {
       }
       if (this.depots?.list.size) c.lerp(yard, 0.9 * smooth(10, 0, this.depots.outside(x, z)));
       c.lerp(rock, smooth(0.86, 0.7, n.y));
-      const snowLine = mix(95, 68, bw.w.mountain ?? 0); // the mountains have snow on their upper slopes
+      const snowLine = mix(95, SNOW_LINE, bw.w.mountain ?? 0); // the mountains have snow on their upper slopes
       c.lerp(snow, smooth(snowLine, snowLine + 18, h + perlin.noise(x / 30, z / 30, 5) * 12));
       c.lerp(sand, smooth(WATER_Y + 1.6 + ocean * 1.8, WATER_Y + 0.4, h) * (1 - swamp)); // beaches (wide by the sea)
       if (swamp) c.lerp(mud, swamp * smooth(WATER_Y + 1.1, WATER_Y + 0.2, h));
@@ -221,7 +224,7 @@ export class Terrain {
       if (rand() > F.density / MAX_DENSITY) continue;
       if (this.inTown(x, z, 8) || this.net.nearest(x, z, 10) || this.roads.near(x, z, 10)) continue;
       const h = this.heightAt(x, z);
-      if (h > 110) continue;
+      if (h > mix(110, TREE_LINE, bw.w.mountain ?? 0)) continue;
       const kind = F.pick(rand, h);
       if (!kind) continue;
       const K = KIND[kind];
@@ -265,6 +268,8 @@ export class Terrain {
       const x = x0 + rand() * C, z = z0 + rand() * C;
       const h = this.heightAt(x, z);
       if (h < 45 || this.net.nearest(x, z, 10) || this.roads.near(x, z, 10) || this.inTown(x, z, 4)) continue;
+      // (not on cliffs, where they'd look stuck on the side of them)
+      if (Math.abs(this.heightAt(x + 3, z) - h) > 4 || Math.abs(this.heightAt(x, z + 3) - h) > 4) continue;
       rocks.push({ x, y: h - 0.5, z, s: 2 + rand() * 5, sx: 0.8 + rand() * 0.6, sy: 0.5 + rand() * 0.5, ry: rand() * 6.28 });
     }
     this.instanced(group, this.rockGeo, this.rockMat, rocks);

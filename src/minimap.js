@@ -198,7 +198,7 @@ function landColour(x, z) {
   for (const k in bw) { const c = BIOME_RGB[k]; r += c[0] * bw[k]; g += c[1] * bw[k]; b += c[2] * bw[k]; }
   const lift = Math.min(1, Math.max(0, (h - 5) / 60));
   const shade = 0.86 + 0.24 * lift;
-  const snow = Math.min(1, Math.max(0, (h - 70) / 40)) * (bw.mountain ?? 0);
+  const snow = Math.min(1, Math.max(0, (h - 245) / 40)) * (bw.mountain ?? 0);
   const mixc = (v) => Math.min(255, v * shade * (1 - snow) + 245 * snow);
   return [mixc(r), mixc(g), mixc(b)];
 }

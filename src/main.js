@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TrackNetwork } from './tracks.js';
 import { StationManager } from './stations.js';
-import { Terrain } from './terrain.js';
+import { Terrain, CHUNK, CHUNK_R } from './terrain.js';
+import { FarLand } from './farland.js';
 import { Roads } from './roads.js';
 import { createWorld, SKY_HORIZON } from './world.js';
 import { Train } from './train.js';
@@ -84,13 +85,14 @@ const firstEdge = net.start();
 const train = new Train(scene, net, firstEdge, firstEdge.length / 2 + 38.5);
 net.expand(train.edge, train.d);
 const world = createWorld(scene);
+const farLand = new FarLand(scene);
 terrain.update(train.loco.group.position, Infinity);
 const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
 const dayNight = new DayNight(scene, hourParam !== null ? Number(hourParam) % 24 : 9);
 const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots, grandCrossings);
-window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings }; // handy for debugging in the console
+window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings, farLand }; // handy for debugging in the console
 
 // ---------- input ----------
 const held = new Set();
@@ -443,6 +445,11 @@ renderer.setAnimationLoop(() => {
   net.expand(train.edge, train.d);
   if ((pruneTimer += dt) > 1) { pruneTimer = 0; net.prune(train, train.loco.group.position); }
   terrain.update(train.loco.group.position, 1);
+  {
+    // the far-off land, sunk out of sight where the detailed tiles are (less a margin, as the newest are still being built)
+    const p = train.loco.group.position, cx = Math.floor(p.x / CHUNK), cz = Math.floor(p.z / CHUNK), m = 60;
+    farLand.update(p, [(cx - CHUNK_R) * CHUNK + m, (cz - CHUNK_R) * CHUNK + m, (cx + CHUNK_R + 1) * CHUNK - m, (cz + CHUNK_R + 1) * CHUNK - m]);
+  }
   stations.update(dt, train, dayNight.lights);
   depots.update(dt, train.loco.group.position, train, dayNight.lights);
   grandCrossings.update(dt, train.loco.group.position, sound);
@@ -453,7 +460,7 @@ renderer.setAnimationLoop(() => {
   if (train.speed > 0.3) {
     // 4 chuffs per driver wheel turn, but no more than 8 a second so it never turns into a buzz
     chuffAcc += dt * Math.min(train.speed / (2 * Math.PI * 0.8 / 4), 8);
-    if (chuffAcc >= 1) { chuffAcc %= 1; sound.chuff(Math.min(1, train.speed / 20), chuffBeat++); }
+    if (chuffAcc >= 1) { chuffAcc %= 1; sound.chuff(Math.min(1, train.speed / 20), chuffBeat++, Math.min(1, Math.max(0, train.grade) * 10)); }
   }
 
   const jn = train.upcomingJunction();

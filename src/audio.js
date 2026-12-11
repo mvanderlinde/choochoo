@@ -85,11 +85,12 @@ export class Sound {
   // One steam exhaust beat. fast: 0 (just starting) .. 1 (top speed); beat: 0..3 within each wheel turn.
   // A soft low "whump" of steam, a noise burst whose pitch sweeps down, and a little hiss on top.
   // Slow chuffs are long and breathy; at speed they get shorter so they run together.
-  chuff(fast, beat) {
+  // effort: 0..1, working hard up a steep grade (louder, deeper beats)
+  chuff(fast, beat, effort = 0) {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;
     const accent = [1, 0.62, 0.82, 0.58][beat % 4] * (0.9 + Math.random() * 0.2);
-    const vol = (0.045 + 0.04 * fast) * accent;
+    const vol = (0.045 + 0.04 * fast) * accent * (1 + effort * 0.8);
     const len = mix(0.42, 0.13, fast);
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, t);
