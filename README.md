@@ -10,7 +10,7 @@ Every couple of kilometres in gentle country, the line climbs up long ramps onto
 
 - **Suspension**, like the Golden Gate: tall towers, swooping cables and a string of lights along them.
 - **Cantilever**, like the Forth Bridge: giant red steel diamonds.
-- **Towers**, like Tower Bridge: stone towers with turrets and spires, high walkways, and blue chains.
+- **Towers**, like Tower Bridge: stone towers with turrets and spires, high walkways, and blue chains. Over a river it's a drawbridge: the first time the train comes up to it, it stops at a red signal, the camera pulls right back out over the river, the middle lifts up in two halves, a tall sailing ship sails through, and the bridge comes back down so the train can go on.
 - **Arch**, like Sydney Harbour Bridge: a huge steel arch between granite pylons.
 - **Cable-stayed**: white pylons with fans of cables.
 - **Viaduct**, like the Glenfinnan Viaduct: a long row of tall stone (or brick) arches.
@@ -74,7 +74,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/structures.js`: tunnels (portals and lining) and bridges (deck, piers and abutments), and where they go
 - `src/farland.js`: the far-off land beyond the terrain tiles, about 10 km across and much less detailed, rebuilt round the train a few rows a frame and sunk out of sight under the tiles
 - `src/crossings.js`: grand crossings: plans the river or highway corridor across the line (carved into the land via `carvers` in `heights.js`), and runs the ships and the highway traffic
-- `src/grandbridges.js`: the six grand bridge designs and their stone-arch approaches, merged into one mesh per material
+- `src/grandbridges.js`: the six grand bridge designs and their stone-arch approaches, merged into one mesh per material (plus a drawbridge's two lifting leaves)
 - `src/ships.js`: the big ships for the rivers
 - `src/depot.js`: train depots (yard layout, parked trains, shed, turntable, shunter); static parts are merged into one mesh per material
 - `src/daynight.js`: the clock, sun and moon, stars, and `nightGlow()`, which fades registered lamps on at dusk and off at dawn

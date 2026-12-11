@@ -10,7 +10,8 @@ import { nightGlow } from './daynight.js';
 //
 //   suspension  tall towers and swooping cables, like the Golden Gate
 //   cantilever  giant red steel diamonds, like the Forth Bridge
-//   towers      stone towers with turrets and walkways up high, like Tower Bridge
+//   towers      stone towers with turrets and walkways up high, like Tower Bridge (over a river, the
+//               middle lifts up in two halves to let tall sailing ships through: a drawbridge)
 //   arch        a huge steel arch with granite pylons, like Sydney Harbour Bridge
 //   stayed      white pylons with fans of cables, like a modern cable-stayed bridge
 //   viaduct     a long row of tall stone arches, like the Glenfinnan Viaduct
@@ -43,6 +44,8 @@ function mats() {
     dark: new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.6 }),
     concrete: S(0xa6a39b, { roughness: 0.95, metalness: 0 }),
     rail: S(0xf0f0f0, { roughness: 0.6 }),
+    steel: S(0x9aa0aa, { metalness: 0.8, roughness: 0.35 }),
+    timber: S(0x6b4a2f, { roughness: 0.9, metalness: 0 }),
     lamp: nightGlow(new THREE.MeshStandardMaterial({ color: 0xfff3c0, emissive: 0xffe08a }), 'emissiveIntensity', 4),
     beacon: nightGlow(new THREE.MeshStandardMaterial({ color: 0x802020, emissive: 0xff2a1a }), 'emissiveIntensity', 5),
   };
@@ -100,6 +103,8 @@ class Parts {
     g.rotateY(-Math.PI / 2).translate(w / 2, 0, 0);
     this.push(key, g);
   }
+  // move everything built so far
+  shift(x, y, z) { for (const list of this.by.values()) for (const g of list) g.translate(x, y, z); }
   build() {
     const m = mats(), group = new THREE.Group();
     for (const [key, list] of this.by) {
@@ -303,7 +308,9 @@ const DESIGNS = {
   },
 
   towers(P, C) {
-    const Zt = C.river ? 46 : 28, Zs = Zt + (C.river ? 58 : 36), yW = C.river ? 24 : 20, yR = yW + 6;
+    const Zt = C.river ? 46 : 28, Zs = Zt + (C.river ? 58 : 36), yC = C.river ? 24 : 20;
+    // a drawbridge's walkways go up high, out of the way of the lifted halves
+    const draw = C.draw, yW = draw ? 46 : yC, yR = yW + 6;
     const st = 'granite';
     for (const zt of [-Zt, Zt]) {
       if (C.river) P.post(st, 0, zt, C.gy - 6, C.gy + 2.5, 22, 17);
@@ -320,7 +327,7 @@ const DESIGNS = {
         P.post('gold', s * 8.3, zt + sz * 5.8, yR + 8, yR + 9.5, 0.25, 0.25);
       } });
       // windows, lit at night
-      for (const y of [11, 15.5, 20]) for (const sz of [-1, 1]) for (const x of [-3, 0, 3]) P.box('lamp', x, y, zt + sz * 6.02, 1.2, 2.4, 0.08);
+      for (let y = 11; y < yR - 3; y += 4.5) for (const sz of [-1, 1]) for (const x of [-3, 0, 3]) P.box('lamp', x, y, zt + sz * 6.02, 1.2, 2.4, 0.08);
       // an arch over the track through the tower
       P.box(st, 0, 7.4, zt, 8, 1.2, 12.4);
     }
@@ -335,7 +342,7 @@ const DESIGNS = {
     for (const dir of [-1, 1]) {
       const zA = dir * (Zt + 6), zB = dir * Zs;
       const chain = (t) => {
-        const y = THREE.MathUtils.lerp(yW + 1, 6.5, t) - 7 * t * (1 - t) * 0;
+        const y = THREE.MathUtils.lerp(yC + 1, 6.5, t);
         return v(0, y - 9 * Math.sin(Math.PI * t) * 0.6, THREE.MathUtils.lerp(zA, zB, t));
       };
       mirrorX((s) => {
@@ -349,8 +356,31 @@ const DESIGNS = {
         P.roof('slate', s * 5.4, 9, zB + dir * 2.5, 3.8, 4, 5.6);
       });
     }
-    P.box('navy', 0, -1.2, 0, 11.4, 0.6, 2 * Zs);
-    deck(P, -Zs - 5, Zs + 5, 'navy');
+    if (!draw) {
+      P.box('navy', 0, -1.2, 0, 11.4, 0.6, 2 * Zs);
+      deck(P, -Zs - 5, Zs + 5, 'navy');
+      return Zs + 5;
+    }
+    // the drawbridge: fixed deck out to the towers, then two halves (leaves) that tip up about a
+    // pivot just inside each tower, each with its own bit of track
+    const Zl = draw.Zl;
+    for (const sz of [-1, 1]) {
+      const [a, b] = sz < 0 ? [-Zs - 5, -Zl] : [Zl, Zs + 5];
+      P.box('navy', 0, -1.2, (a + b) / 2, 11.4, 0.6, b - a);
+      deck(P, a, b, 'navy');
+      const L = new Parts(), [la, lb] = sz < 0 ? [-Zl, -0.05] : [0.05, Zl], lc = (la + lb) / 2, len = lb - la;
+      L.box('navy', 0, -1.2, lc, 11.4, 0.6, len);
+      deck(L, la, lb, 'navy', false);
+      L.box('dark', 0, -0.25, lc, 3.4, 0.5, len); // a timber bed under the track instead of ballast
+      for (let z = la + 0.4; z < lb; z += 0.75) L.box('timber', 0, 0.06, z, 2.5, 0.16, 0.28);
+      mirrorX((s) => L.box('steel', s * 0.75, 0.21, lc, 0.14, 0.18, len));
+      L.shift(0, 0.5, -sz * Zl); // into the pivot's frame (the pivot's on the deck's top edge)
+      P.leaves.push({ parts: L, z: sz * Zl, y: -0.5 });
+    }
+    // a signal before the bridge: red while it's up (or about to go up), green when it's safe
+    P.post('dark', 3.0, draw.stop + 6, -0.5, 4.6, 0.25, 0.25);
+    P.box('dark', 3.0, 4.6, draw.stop + 6, 0.7, 1.7, 0.35);
+    P.signal = v(3.0, 4.6, draw.stop + 6 - 0.2);
     return Zs + 5;
   },
 
@@ -445,6 +475,7 @@ const DESIGNS = {
 // bed), style, color }. Returns a group in world space.
 export function buildGrandBridge(e, span, C, groundHeight) {
   const P = new Parts();
+  P.leaves = [];
   const mid = e.length / 2;
   const centre = e.pointAt(mid, new V3()), t = e.tangentAt(mid, new V3()).setY(0).normalize();
   const za = span.a - mid, zb = span.b - mid;
@@ -464,6 +495,25 @@ export function buildGrandBridge(e, span, C, groundHeight) {
   if (span.a > 0) abutment(P, ctx, za, -1, approach ?? C.color ?? 'stone');
   if (span.b < e.length) abutment(P, ctx, zb, 1, approach ?? C.color ?? 'stone');
   const g = P.build();
+  // moving parts (a drawbridge's leaves): each one turns about x at its pivot
+  g.userData.leaves = P.leaves.map(({ parts, z, y }) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, y, z);
+    pivot.add(parts.build());
+    pivot.userData.dir = Math.sign(z);
+    g.add(pivot);
+    return pivot;
+  });
+  if (P.signal) {
+    // (lamps facing the train, which comes from -z)
+    const lamp = (color, dy) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), new THREE.MeshBasicMaterial({ color }));
+      m.position.copy(P.signal).add(v(0, dy, 0));
+      g.add(m);
+      return m;
+    };
+    g.userData.signal = { red: lamp(0xff2a1a, 0.4), green: lamp(0x2aff5a, -0.4) };
+  }
   g.position.copy(centre);
   g.lookAt(centre.clone().add(t));
   return g;

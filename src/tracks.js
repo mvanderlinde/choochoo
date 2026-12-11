@@ -493,16 +493,23 @@ export class TrackNetwork {
     }
     const ballast = [[-2.7, -0.9], [-1.7, 0.03], [1.7, 0.03], [2.7, -0.9]];
     const rail = (o) => [[o - 0.07, 0.12], [o - 0.07, RAIL_TOP], [o + 0.07, RAIL_TOP], [o + 0.07, 0.12]];
+    // (a drawbridge's lifting middle carries its own track)
+    const draw = e.crossing?.draw, g0 = draw ? e.length / 2 - draw.Zl : Infinity, g1 = draw ? e.length / 2 + draw.Zl : Infinity;
+    const runs = draw ? [samples.filter((s) => s.d <= g0), samples.filter((s) => s.d >= g1)] : [samples];
     for (const [prof, mat, us] of [[ballast, this.ballastMat, 0.4], [rail(-0.75), this.railMat, 1], [rail(0.75), this.railMat, 1]]) {
-      const m = new THREE.Mesh(sweep(samples, prof, us), mat);
-      m.receiveShadow = true;
-      this.add(e, m);
+      for (const run of runs) {
+        const m = new THREE.Mesh(sweep(run, prof, us), mat);
+        m.receiveShadow = true;
+        this.add(e, m);
+      }
     }
-    const count = Math.floor((e.length - 0.4) / 0.75) + 1;
+    const ds = [];
+    for (let d = 0.4; d <= e.length; d += 0.75) if (d < g0 || d > g1) ds.push(d);
+    const count = ds.length;
     const inst = new THREE.InstancedMesh(this.sleeperGeo, this.sleeperMat, count);
     const dummy = new THREE.Object3D(), p = new V3(), t = new V3();
     for (let i = 0; i < count; i++) {
-      const d = 0.4 + i * 0.75;
+      const d = ds[i];
       e.pointAt(d, p); e.tangentAt(d, t);
       dummy.position.copy(p); dummy.position.y += 0.06;
       dummy.lookAt(p.x + t.x, p.y + 0.06 + t.y, p.z + t.z);
