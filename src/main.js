@@ -263,6 +263,8 @@ function updateStations(next, crossing) {
   if (train.speed > 0.5) everMoved = true;
   if (!started) setHint('');
   else if (activeStop) setHint(`🚉 ${activeStop.name}`); // the station's name while people get on and off
+  else if (drawNow && drawNow.dist > -3 && drawNow.dist < 300 && grandCrossings.drawClosed(drawNow.cr)) setHint('⛵🌉');
+  else if (drawNow && drawNow.cr.draw.state === 'done' && train.speed < 0.05 && drawNow.dist > -3 && drawNow.dist < 5) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
   else if (!everMoved) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
   else if (crossing && !crossing.road.active && crossing.dist > 0 && crossing.dist < 200 && (!ahead || crossing.dist < next.dist) && train.speed > 0.05) setHint(touch ? '🚗 Tap 📯' : '🚗 Press SPACE');
   else if (ahead && next.dist < 250 && train.speed > 0.05) setHint(touch ? '🚉 Tap ⬇️' : '🚉 Press ⬇️');
@@ -294,6 +296,28 @@ function washAssist(w, throttle) {
   if (w.toWash < 40 && throttle >= 0) return train.speed < WASH_SPEED ? 1 : 0; // creep in and through
   return Math.min(throttle, 0);
 }
+
+// ---------- drawbridges ----------
+// The drawbridge on our route ahead (if any), with how far the head of the train is from the place
+// to wait for it (in front of its signal).
+function drawbridgeAhead() {
+  for (const { edge, start } of train.routeAhead(600)) {
+    const cr = edge.crossing;
+    if (cr?.draw && cr.leaves) return { cr, dist: start + edge.length / 2 + cr.draw.stop };
+  }
+  return null;
+}
+// While it's up (or about to go up), brake gently to a stop at the signal.
+function drawAssist(db, throttle) {
+  if (!db || db.dist < -3 || !grandCrossings.drawClosed(db.cr)) return throttle;
+  const limit = Math.sqrt(2 * 2.5 * Math.max(0, db.dist - 0.3));
+  if (train.speed < limit - 0.3) return throttle;
+  train.speed = Math.min(train.speed, limit);
+  return Math.min(throttle, 0);
+}
+let drawNow = null;
+// Watch the show from out over the river, from when the train's nearly stopped until it's done.
+const drawCamOn = () => drawNow && drawNow.dist > -3 && grandCrossings.drawClosed(drawNow.cr) && (drawNow.dist < 140 || drawNow.cr.draw.state !== 'waiting');
 
 // ---------- level crossings ----------
 // Crossings on our route ahead, with the distance from the train's head to each.
@@ -334,7 +358,7 @@ const frontPos = new THREE.Vector3(), frontLook = new THREE.Vector3();
 // bridge with the train going over it, and swoops back once the engine reaches the far end. Each
 // bridge gets one of two shots: low down off to the side (out on the river, or above the highway),
 // slowly panning to follow the train, or high up alongside the train like a helicopter.
-let bridgeBlend = 0, bridgeCr = null;
+let bridgeBlend = 0, bridgeCr = null, drawBlend = 0, drawCr = null;
 const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3();
 // The grand bridge the engine is on, from a little way onto it until the end of it.
 function grandBridgeNow() {
@@ -400,7 +424,8 @@ function updateCamera(dt, snap) {
     look.lerp(loco.localToWorld(frontLook.set(0, 3.2, 40)), b);
     k = THREE.MathUtils.lerp(k, 1, b);
   }
-  const onBridge = camMode !== 2 && !tunnelCam && !activeStop ? grandBridgeNow() : null;
+  const onDraw = camMode !== 2 && !tunnelCam && drawCamOn();
+  const onBridge = camMode !== 2 && !tunnelCam && !activeStop && !onDraw ? grandBridgeNow() : null;
   if (onBridge) bridgeCr = onBridge;
   bridgeBlend = THREE.MathUtils.clamp(bridgeBlend + (onBridge ? dt * 0.7 : -dt * 0.7), 0, 1);
   if (bridgeBlend > 0 && bridgeCr && grandCrossings.list.has(bridgeCr)) {
@@ -409,6 +434,15 @@ function updateCamera(dt, snap) {
     desired.lerp(shotPos, b);
     look.lerp(shotLook, b);
   } else if (bridgeBlend === 0) bridgeCr = null;
+  // a drawbridge lifting: pull right back for the whole scene
+  if (onDraw) drawCr = drawNow.cr;
+  drawBlend = THREE.MathUtils.clamp(drawBlend + (onDraw ? dt * 0.5 : -dt * 0.6), 0, 1);
+  if (drawBlend > 0 && drawCr && grandCrossings.list.has(drawCr)) {
+    const b = THREE.MathUtils.smoothstep(drawBlend, 0, 1);
+    grandCrossings.drawShot(drawCr, camera.aspect, shotPos, shotLook);
+    desired.lerp(shotPos, b);
+    look.lerp(shotLook, b);
+  } else if (drawBlend === 0) drawCr = null;
   if (activeStop && camMode !== 2) { // watch the people getting on and off
     const st = activeStop;
     desired.copy(st.platform).addScaledVector(st.s, 13).addScaledVector(st.t, -26).add({ x: 0, y: 6, z: 0 });
@@ -440,6 +474,9 @@ renderer.setAnimationLoop(() => {
   throttle = stopAssist(next, throttle);
   wash = washAhead();
   throttle = washAssist(wash, throttle);
+  drawNow = drawbridgeAhead();
+  if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed);
+  throttle = drawAssist(drawNow, throttle);
   train.update(dt, throttle);
   net.dirt = train.dirt.amount;
   net.expand(train.edge, train.d);

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { carvers, naturalHeight, smooth, mix, WATER_Y, mulberry32, biomeWeights, snowiness } from './heights.js';
 import { rightOf, sweep } from './structures.js';
 import { buildGrandBridge, designReach, RIVER_STYLES, HIGHWAY_STYLES, STYLES } from './grandbridges.js';
-import { makeShip } from './ships.js';
+import { makeShip, makeTallShip } from './ships.js';
 import { TYPES } from './roads.js';
 import { nightGlow } from './daynight.js';
 import { highwayTexture, textTexture, wakeTexture } from './textures.js';
@@ -22,6 +22,9 @@ const HIGHWAY = { W: 17, S: 30, min: 450 };                    // flat bed 34 m 
 const HW_HALF = 14.4;           // half the highway's width (three 3.6 m lanes each way, median, shoulders)
 const MAX_LEN = 1500;           // how far the corridor reaches either side of the line (at most)
 const SHIP_LANE = 12;           // ships keep this far to the right of the middle of the river
+// Drawbridges (the river version of the 'towers' bridge): the first time the train comes up to one,
+// it stops at a red signal, the bridge lifts, a tall sailing ship goes through, and it comes down.
+const DRAW = { Zl: 38, stop: -70, lift: THREE.MathUtils.degToRad(78), time: 8, trigger: 450 };
 const TRAFFIC_REACH = 620;      // highway traffic is simulated this far either side of the bridge
 const LANE_SPEED = [24, 20, 16]; // m/s, inside lane to outside lane
 const DESTINATIONS = ['Teddy Town', 'Choo Choo City', 'Lollipop Lane', 'Seaside', 'Puddle Park', 'Big Hill', 'Moon Base',
@@ -119,6 +122,7 @@ export class CrossingManager {
       color: style === 'suspension' ? ['orange', 'orange', 'red', 'blue'][Math.floor(rand() * 4)] : style === 'viaduct' ? (rand() < 0.6 ? 'stone' : 'brick') : null,
       approach: style === 'towers' || style === 'arch' ? 'granite' : rand() < 0.3 ? 'brick' : 'stone',
       need: designReach(style, river),
+      draw: river && style === 'towers' ? { Zl: DRAW.Zl, stop: DRAW.stop, state: 'down', angle: 0, t: 0 } : null,
       seed: Math.floor(rand() * 1e9),
     };
     if (!river) opts.prof = this.highwayProfile(c, a, opts.L1, opts.L2);
@@ -185,8 +189,9 @@ export class CrossingManager {
     const cr = e.crossing;
     cr.edge = e;
     const rand = mulberry32(cr.seed);
-    const bridge = buildGrandBridge(e, cr.span, { river: cr.river, gy: cr.gy, style: cr.style, color: cr.color, approach: cr.approach }, naturalHeight);
+    const bridge = buildGrandBridge(e, cr.span, { river: cr.river, gy: cr.gy, style: cr.style, color: cr.color, approach: cr.approach, draw: cr.draw }, naturalHeight);
     this.add(cr, bridge);
+    if (cr.draw) { cr.leaves = bridge.userData.leaves; cr.signal = bridge.userData.signal; this.setDraw(cr, 0); }
     if (cr.river) this.launchShips(cr, rand);
     else this.buildHighway(cr, rand);
     this.markDirty(cr);
@@ -220,6 +225,7 @@ export class CrossingManager {
       o.traverse((m) => { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); });
     }
     for (const sh of cr.ships) this.scene.remove(sh.group);
+    if (cr.tall) this.removeTall(cr);
     for (const v of cr.vehicles) this.scene.remove(v.mesh);
     this.markDirty(cr);
   }
@@ -310,6 +316,80 @@ export class CrossingManager {
         setTimeout(() => sound.shipHorn(best.d / 600), 1300);
       }
     }
+  }
+
+  // ---------- drawbridges ----------
+  // The train's head is `dist` metres short of the place to stop before drawbridge cr.
+  trainAt(cr, dist, speed) {
+    const d = cr.draw;
+    d.dist = dist; d.speed = speed; d.seen = performance.now();
+    if (d.state === 'down' && dist > 25 && dist < DRAW.trigger && cr.leaves) {
+      d.state = 'waiting';
+      this.launchTall(cr);
+    }
+  }
+  // Is the bridge in the way (so the train has to stop)?
+  drawClosed(cr) { return ['waiting', 'raising', 'up', 'lowering'].includes(cr.draw.state); }
+
+  setDraw(cr, angle) {
+    cr.draw.angle = angle;
+    for (const lf of cr.leaves) lf.rotation.x = lf.userData.dir * angle;
+    const stop = this.drawClosed(cr);
+    cr.signal.red.visible = stop; cr.signal.green.visible = !stop;
+  }
+
+  // the tall ship comes up the river from out of sight, in the middle of the channel
+  launchTall(cr) {
+    const rand = mulberry32(cr.seed ^ 0x7a11);
+    const dir = rand() < 0.5 ? 1 : -1, reach = dir > 0 ? cr.L1 : cr.L2;
+    const design = makeTallShip(rand, cr.c.y - WATER_Y + 24);
+    const sh = this.makeShipObject(cr, design, -dir * Math.min(reach - 70, 380), dir, rand);
+    sh.w = 0; sh.speed = 9;
+    cr.tall = sh;
+  }
+  removeTall(cr) {
+    this.scene.remove(cr.tall.group);
+    cr.tall.group.traverse((m) => m.geometry?.dispose());
+    cr.tall = null;
+  }
+
+  updateDraw(cr, dt, sound) {
+    const d = cr.draw, sh = cr.tall, gone = !(performance.now() - d.seen < 2000); // (the train went another way)
+    if (d.state === 'waiting' && d.speed < 0.1 && d.dist < 200) { d.state = 'raising'; d.t = 0; sound?.horn(); }
+    if (d.state === 'raising' || d.state === 'lowering') {
+      d.t = Math.min(1, d.t + dt / DRAW.time);
+      const k = THREE.MathUtils.smoothstep(d.t, 0, 1);
+      this.setDraw(cr, DRAW.lift * (d.state === 'raising' ? k : 1 - k));
+      if ((d.bell = (d.bell ?? 0) - dt) <= 0) { d.bell = 0.5; sound?.bell(0.5); }
+      if (d.t >= 1) {
+        d.state = d.state === 'raising' ? 'up' : 'done';
+        if (d.state === 'up') sound?.shipHorn(0.1);
+        else { this.setDraw(cr, 0); sound?.horn(); }
+      }
+    }
+    if (!sh) return;
+    // where the ship's bow waits for the bridge to lift, and where its stern is clear of the bridge
+    const along = sh.s * sh.dir, hold = -(sh.len / 2 + 45), clear = sh.len / 2 + 25;
+    let want = 6;
+    if (d.state === 'waiting' || d.state === 'raising') want = Math.min(9, Math.sqrt(2 * 0.45 * Math.max(0, hold - along)));
+    if (gone && d.state === 'waiting') want = 0;
+    sh.speed += clamp(want - sh.speed, -dt * 1.2, dt * 0.6);
+    sh.s += sh.dir * sh.speed * dt;
+    if (d.state === 'up' && along > clear) { d.state = 'lowering'; d.t = 0; }
+    const p = cr.at(sh.s, 0, WATER_Y + Math.sin(performance.now() / 1300) * 0.08, this._v);
+    sh.group.position.copy(p);
+    sh.group.lookAt(p.x + cr.a.x * sh.dir, p.y, p.z + cr.a.z * sh.dir);
+    if (along > (sh.dir > 0 ? cr.L2 : cr.L1) - 60) this.removeTall(cr); // sailed off up the river
+  }
+
+  // A wide view of a drawbridge going up, the train waiting and the ship sailing through: out over
+  // the river (on the side the ship's heading to), off towards the train's end of the bridge.
+  drawShot(cr, aspect, pos, look) {
+    const D = cr.tall?.dir ?? cr.lastDir ?? 1, k = clamp(1.7 / aspect, 1, 2.6), t = cr.draw.t ?? 0;
+    cr.lastDir = D;
+    const stage = { waiting: 0, raising: t, up: 1, lowering: 1 + t, done: 2 }[cr.draw.state] ?? 0;
+    cr.at(D * (165 - stage * 12) * k, -20 - 48 * k + stage * 10, cr.c.y + 12 + stage * 3, pos);
+    cr.at(0, -15, cr.c.y + 9, look);
   }
 
   // ---------- the highway ----------
@@ -444,6 +524,7 @@ export class CrossingManager {
       if (cr.released && d > 1000) { this.dispose(cr); continue; }
       if (d > 1600) continue;
       if (cr.river) this.updateShips(cr, dt, trainPos, sound);
+      if (cr.draw && cr.leaves) this.updateDraw(cr, dt, sound);
       else this.updateTraffic(cr, dt, trainPos);
     }
   }

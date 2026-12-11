@@ -115,6 +115,76 @@ function tugAndBarge(r) {
   return { parts, lit, len: 64, beam: bb, height: 11, speed: [2.5, 3.5], name: 'barge' };
 }
 
+// A big old sailing ship with three masts of square sails: too tall to fit under a drawbridge, so it
+// gets lifted for it. height: how far the top of the main mast is above the water.
+export function makeTallShip(rand, height) {
+  const L = 56, B = 10, D = 4.5, parts = hull(L, B, D, [0x2b2420, 0x1f3550, 0x5a2a20][Math.floor(rand() * 3)], 0x7a5a32, 12), lit = [];
+  const SAIL = 0xf6f0e0, WOOD = 0x6b4a2f, ROPE = 0x3a3028;
+  parts.push(box(B + 0.1, 0.6, L - 14, 0, D - 0.6, -3, 0xe8d8a8)); // a gold stripe along the side
+  // a raised deck and cabin at the stern, with windows across the back
+  parts.push(box(B - 0.4, 2.2, 12, 0, D + 1.1, -L / 2 + 7, 0x5a3a22), box(B, 0.3, 12.4, 0, D + 2.35, -L / 2 + 7, WOOD));
+  windows(lit, B - 0.4, 12, 0, D + 1.2, -L / 2 + 7);
+  // the bowsprit, sticking out over the bow
+  const stick = (r, p, q, c) => {
+    const d = q.clone().sub(p), g = new THREE.CylinderGeometry(r, r, d.length(), 6);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+    parts.push(coloredGeo(g.translate((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2), c));
+  };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const bow = L / 2, sprit = V(0, D + 6, bow + 14);
+  stick(0.35, V(0, D, bow - 4), sprit, WOOD);
+  // three masts (fore, main, mizzen), each with four square sails, a flag and rigging
+  const masts = [[14, 0.92], [0, 1], [-14, 0.8]];
+  for (const [z, k] of masts) {
+    const top = D + (height - D) * k, H = top - D;
+    stick(0.4, V(0, D, z), V(0, top, z), WOOD);
+    const yards = [0.22, 0.45, 0.66, 0.84].map((f) => D + H * f), widths = [15, 13, 10.5, 8].map((w) => w * k);
+    yards.forEach((y, i) => {
+      parts.push(box(widths[i], 0.35, 0.35, 0, y, z, WOOD));
+      // the sail hangs from this yard down to the one below, a little narrower at the top and
+      // bellied forward in the wind
+      const y0 = i ? yards[i - 1] + 0.4 : D + 3, sail = new THREE.PlaneGeometry(1, 1, 4, 3), pos = sail.attributes.position;
+      for (let j = 0; j < pos.count; j++) {
+        const u = pos.getX(j), w = pos.getY(j) + 0.5;
+        pos.setX(j, u * mix(widths[i] * 0.98, widths[i] * 0.9, w));
+        pos.setZ(j, z + 0.5 + Math.cos(u * Math.PI) * Math.sin(w * Math.PI) * 1.4);
+        pos.setY(j, mix(y0, y - 0.3, w));
+      }
+      sail.computeVertexNormals();
+      const front = coloredGeo(sail, SAIL);
+      parts.push(front, backFace(front)); // (seen from both sides)
+    });
+    parts.push(box(0.08, 1.4, 2.6, 0, top + 0.5, z - 1.3, [0xd8432e, 0x2f6fb5, 0xf0a020][Math.floor(rand() * 3)]));
+    for (const sx of [-1, 1]) for (const dz of [-2, 0, 2]) stick(0.06, V(sx * B / 2, D + 0.3, z + dz), V(0, yards[3], z), ROPE);
+  }
+  // stays from mast to mast and down to the bowsprit
+  stick(0.07, sprit, V(0, D + (height - D) * 0.92 * 0.84, 14), ROPE);
+  stick(0.07, V(0, D + (height - D) * 0.92 * 0.95, 14), V(0, D + (height - D) * 0.8, 0), ROPE);
+  stick(0.07, V(0, height * 0.97, 0), V(0, D + (height - D) * 0.76, -14), ROPE);
+  const s = { parts, lit, len: L + 14, beam: B, height, speed: [5, 6], name: 'tallship' };
+  s.geo = mergeGeometries(s.parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+  s.litGeo = mergeGeometries(s.lit);
+  for (const g of [...s.parts, ...s.lit]) g.dispose();
+  delete s.parts; delete s.lit;
+  return s;
+}
+const mix = (a, b, t) => a + (b - a) * t;
+// the same triangles facing the other way
+function backFace(geo) {
+  const g = geo.clone();
+  for (const k of Object.keys(g.attributes)) {
+    const a = g.attributes[k], n = a.itemSize;
+    for (let i = 0; i < a.count; i += 3) for (let c = 0; c < n; c++) {
+      const t = a.array[(i + 1) * n + c];
+      a.array[(i + 1) * n + c] = a.array[(i + 2) * n + c];
+      a.array[(i + 2) * n + c] = t;
+    }
+  }
+  const nm = g.attributes.normal.array;
+  for (let i = 0; i < nm.length; i++) nm[i] = -nm[i];
+  return g;
+}
+
 const MAKERS = [containerShip, containerShip, cruiseShip, tanker, paddleSteamer, tugAndBarge];
 
 // A ship design that fits under `clearance` metres (deck to water). rand: () => 0..1
