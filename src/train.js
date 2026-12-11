@@ -49,6 +49,7 @@ export class Train {
   nextEdge(e) {
     const n = e.to;
     if (!n.outs.length) this.net.generateOuts(n);
+    if (n.fan) return n.fan.pick ?? n.fan.wash; // a depot's three roads (main.js picks one)
     if (!n.isJunction) return n.outs[0];
     return this.resolvedSide(n) === 'left' ? n.left : n.right;
   }

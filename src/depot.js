@@ -1,34 +1,66 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, smooth, mix } from './heights.js';
-import { makeLoco, makeTender, makeCoach, makeWagon } from './models.js';
+import { makeLoco, makeTender, makeCoach, makeWagon, repaintCar } from './models.js';
 import { RAIL_TOP } from './tracks.js';
 import { biomeWeights, coastDistance } from './biomes.js';
-import { gravelTexture, glowTexture, stoneTexture, textTexture, brushTexture } from './textures.js';
+import { gravelTexture, glowTexture, stoneTexture, textTexture, brushTexture, puffTexture } from './textures.js';
 import { nightGlow } from './daynight.js';
+import { sweep } from './structures.js';
 
 // Train depots: every so often a big yard opens up beside the line, full of sidings, parked
 // trains, an engine shed, a water tower, a coal stage and a turntable that slowly spins an
-// engine round, while a little shunting engine potters up and down. The first siding is the wash
-// road: the train can turn off the main line onto it (a loop that rejoins the main line at the far
-// end of the yard) and roll through the train wash, which scrubs the dirt off.
+// engine round, while a little shunting engine potters up and down. You can drive in: the train
+// turns off the main line, stops where the yard's track splits three ways, and you pick what to do
+// (main.js). Each way runs through its own bay of the depot building and back onto the main line:
+// the train wash, which scrubs the dirt off; the paint shop, where the train comes out the far end
+// in new colours; and the sleeping shed, where it stays, shutters down, until morning.
 //
 // Layout is in yard coordinates: u along the main line (0 = middle of the edge), v sideways
 // away from it (0 = main line). The static parts are merged into one mesh per material.
 
 const V3 = THREE.Vector3;
-const U = 120, W = 62;                 // yard half-length and width
-const TRACKS = 6, V0 = 9, GAP = 5;     // sidings at v = 9, 14, ... 34
-const LEAD_U = -100, LEAD_END = -22;   // the diagonal lead track from the wash road to the other sidings
+const U = 120, W = 76;                 // yard half-length and width
+const V0 = 9;                          // the wash road
+// The three roads through the depot building, one for each thing to do there. They're real track,
+// part of the line: off the main line along a single approach, which splits in three where the
+// train stops to choose; each runs through its own bay of the building, then they merge back
+// together one by one and rejoin the main line.
+export const ROADS = ['wash', 'paint', 'sleep'];
+export const ROAD_V = [V0, V0 + 6, V0 + 12];
+export const FAN_U = -128;             // where the approach splits into the three roads
+export const MENU_U = FAN_U - 4;       // where the train's head stops to choose what to do
+const APPROACH = [-198, -140];         // the approach curving off the main line out to v = V0
+const ROADS_OUT = [-100, -88];         // where the paint and sleep roads have curved out to their bays
+const MERGE_U = [Infinity, 142, 116];  // where each road has merged into the one before (the wash road's drawn all the way back to the main line)
+const BACK = [[142, 196], [116, 142], [90, 116]]; // the curves back in: wash road to the main line, sleep road to the paint road...
+// sidings and the lead track that feeds them off the sleep road
+const TRACKS = 6, GAP = 5;
 const SHED_U = [42, 96];               // engine shed, over the last three sidings
-const BUFFER_U = 78;
-const vOf = (i) => V0 + i * GAP;
+const BUFFER_U = 78, BUFFER2_U = SHED_U[0] - 4; // ends of sidings 1 and 2 (2 stops short of the engine shed beside it)
+const vOf = (i) => (i ? ROAD_V[2] + 6 + (i - 1) * GAP : V0); // sidings 1..5 at v = 27, 32, ... 47
 const vLast = vOf(TRACKS - 1);
-const leadU = (v) => LEAD_U + (v / vLast) * (LEAD_END - LEAD_U);
-// The wash road (siding 0) is real track, part of the line: off the main line, along v = V0 through
-// the train wash, and back on again.
-const LOOP_OUT = [-158, leadU(V0) - 1], LOOP_BACK = [92, 156];
-const WASH_U = [2, 36], BRUSH_U = 19;   // the wash, and where its brushes do the scrubbing
+const LEAD_V = ROAD_V[2], LEAD_U = -80, LEAD_END = -10; // the lead runs from (LEAD_V, LEAD_U) to (vLast, LEAD_END)
+const leadU = (v) => LEAD_U + ((v - LEAD_V) / (vLast - LEAD_V)) * (LEAD_END - LEAD_U);
+// The depot building, over all three roads: the wash bay (open on the main line side, so you can
+// watch), the paint shop, and the sleeping shed.
+export const HOUSE_U = [12, 86];
+const HOUSE_V = [V0 - 3.6, ROAD_V[2] + 3.6];
+const WASH_U = [32, 66], W0 = WASH_U[0], BRUSH_U = W0 + 17; // the wash, and where its brushes do the scrubbing
+const PAINT_U = (HOUSE_U[0] + HOUSE_U[1]) / 2 + 6; // each car gets its new paint as its middle passes here
+export const SLEEP_U = HOUSE_U[1] - 3;  // where the head stops to sleep (the whole train's inside)
+const R_POINTS = 32;                    // radius of the curves through the points in the yard
+
+// Paint schemes for the repaint: the engine and tender, and the coaches.
+export const PAINTS = [
+  { loco: 0xd8342c, coaches: [0x2f7fd8, 0xf2b632, 0x3fae5a] },
+  { loco: 0x2f6fd8, coaches: [0xe9e2d0, 0xe9e2d0, 0xe9e2d0] },
+  { loco: 0x8e2c8e, coaches: [0xf28ab8, 0xb48ee0, 0x7fd0f0] },
+  { loco: 0x2a9d5a, coaches: [0xd8342c, 0xf2b632, 0x2f7fd8] },
+  { loco: 0x2d2d33, coaches: [0xd8342c, 0xd8342c, 0xd8342c] },
+  { loco: 0xf2b632, coaches: [0xd8342c, 0x3fae5a, 0x8e5bd6] },
+  { loco: 0xf07c28, coaches: [0x1f9aa8, 0xf07c28, 0x1f9aa8] },
+];
 
 let M = null;
 function mats() {
@@ -50,6 +82,23 @@ function mats() {
     halo: nightGlow(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd99a, transparent: true, depthWrite: false }), 'opacity', 0.85),
   };
   return M;
+}
+
+// corrugated steel for the roller shutters
+function shutterTexture() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 64;
+  const g = c.getContext('2d');
+  for (let y = 0; y < 64; y += 8) {
+    const gr = g.createLinearGradient(0, y, 0, y + 8);
+    gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(0.6, '#b8bec6'); gr.addColorStop(1, '#7c838c');
+    g.fillStyle = gr; g.fillRect(0, y, 16, 8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 6);
+  return t;
 }
 
 const contMats = new Map();
@@ -85,7 +134,8 @@ function bake(root) {
   const out = new THREE.Group();
   for (const [mat, geos] of buckets) {
     const m = new THREE.Mesh(mergeGeometries(geos), mat);
-    m.castShadow = mat !== M.dark && mat !== M.ballast; m.receiveShadow = true;
+    m.castShadow = mat !== M.dark && mat !== M.ballast && !mat.transparent; m.receiveShadow = true;
+    if (mat === M.washGlass) m.renderOrder = 2; // (drawn after the spray and bubbles behind it)
     out.add(m);
   }
   for (const s of keep) { s.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, s.parent.matrixWorld)); out.add(s); }
@@ -103,6 +153,24 @@ function cyl(parent, mat, rt, rb, h, x, y, z, seg = 16) {
   m.position.set(x, y, z);
   parent.add(m);
   return m;
+}
+
+// A path in yard coordinates, from (v, u) heading a (radians, from +u round towards +v), made of
+// pieces ['line', length] and ['arc', radius, turn]: points about every metre, with their heading
+// and distance along.
+function path(v, u, a, pieces) {
+  const out = [{ v, u, a, d: 0 }];
+  let d = 0;
+  for (const [kind, x, turn] of pieces) {
+    const len = kind === 'line' ? x : Math.abs(turn) * x, n = Math.max(1, Math.ceil(len)), da = kind === 'line' ? 0 : turn / n;
+    for (let i = 0; i < n; i++) {
+      const am = a + da / 2; // (stepping along the chord, at the heading half way round, lands exactly on the arc)
+      const step = kind === 'line' ? len / n : 2 * x * Math.sin(Math.abs(da) / 2);
+      v += Math.sin(am) * step; u += Math.cos(am) * step; a += da; d += len / n;
+      out.push({ v, u, a, d });
+    }
+  }
+  return out;
 }
 
 class Depot {
@@ -125,13 +193,17 @@ class Depot {
     const S = new THREE.Group(); // static parts, baked below
     const m = mats();
 
-    // sidings and the lead track that feeds them (off the wash road, which is part of the line)
-    this.track(S, V0, leadU(V0), vLast, LEAD_END);
-    for (let i = 1; i < TRACKS; i++) {
-      const v = vOf(i), inShed = i >= TRACKS - 3;
-      const end = inShed ? SHED_U[1] - 2 : BUFFER_U;
-      this.track(S, v, leadU(v) + 3, v, end);
-      if (!inShed) this.bufferStop(S, v, end);
+    // sidings and the lead track that feeds them (off the sleep road, which is part of the line): the
+    // lead curves off the sleep road, runs diagonally across the yard and curves round into the last
+    // siding, and each of the others curves off the lead, like real points
+    const du = LEAD_END - LEAD_U, dv = vLast - LEAD_V, th = Math.atan2(dv, du), T = R_POINTS * Math.tan(th / 2);
+    const endOf = (i) => (i >= TRACKS - 3 ? SHED_U[1] - 2 : i === 2 ? BUFFER2_U : BUFFER_U);
+    this.layPath(S, path(LEAD_V, LEAD_U - T, 0, [['arc', R_POINTS, th], ['line', Math.hypot(du, dv) - 2 * T],
+      ['arc', R_POINTS, -th], ['line', endOf(TRACKS - 1) - LEAD_END - T]]), 1);
+    for (let i = 1; i < TRACKS - 1; i++) {
+      const v = vOf(i), u = leadU(v);
+      this.layPath(S, path(v - T * Math.sin(th), u - T * Math.cos(th), th, [['arc', R_POINTS, -th], ['line', endOf(i) - u - T]]), 2);
+      if (i < TRACKS - 3) this.bufferStop(S, v, endOf(i));
     }
     // turntable spur
     const tt = { u: -58, v: vLast + 17, r: 8.5 };
@@ -141,12 +213,15 @@ class Depot {
     this.shed(S, r);
     this.waterTower(S, -8, vLast + 9);
     this.coalStage(S, 22, vLast + 9);
-    this.signalBox(S, -100, 15.5);
+    this.signalBox(S, -112, 31);
     this.trainWash(S);
+    this.depotHouse(S);
     this.containers(S, r, -92, 44);
     this.crates(S, r, -78, 30);
     this.hut(S, -104, 52);
-    for (const [u, v] of [[-60, vOf(1) + 2.5], [0, vOf(1) + 2.5], [55, vOf(1) + 2.5], [-25, vLast + 6], [-90, vOf(4) - 2.5], [60, vLast + 9]]) this.lampPost(S, u, v);
+    for (const [u, v] of [[-20, vOf(1) + 2.5], [0, vOf(1) + 2.5], [55, vOf(1) + 2.5], [-25, vLast + 6], [-90, vOf(4) - 2.5], [60, vLast + 9],
+      // and along the depot's own tracks: where the train stops to choose, and either side of the building
+      [MENU_U + 4, 4.5], [-60, 4.5], [-10, 4.5], [-10, ROAD_V[2] + 3.5], [128, 4.5], [118, ROAD_V[2] + 3.5]]) this.lampPost(S, u, v);
 
     // parked trains
     const coachColors = [0x2f7fd8, 0xf2b632, 0x3fae5a, 0xd8342c, 0x8e5bd6, 0xe9e2d0];
@@ -158,7 +233,7 @@ class Depot {
     if (r() < 0.5) this.consist(S, 1, BUFFER_U - 6, [makeLoco(pick(locoColors), true), makeTender(), ...Array.from({ length: 2 + Math.floor(r() * 2) }, () => makeCoach(pick(coachColors)))]);
     else this.consist(S, 1, BUFFER_U - 3, Array.from({ length: 6 + Math.floor(r() * 3) }, () => makeWagon(pick(wagonKinds), pick(wagonColors))));
     // track 2: the shunter's track; a couple of wagons parked at the end
-    this.consist(S, 2, BUFFER_U - 3, Array.from({ length: 2 }, () => makeWagon(pick(wagonKinds), pick(wagonColors))));
+    this.consist(S, 2, BUFFER2_U - 1, Array.from({ length: 2 }, () => makeWagon(pick(wagonKinds), pick(wagonColors))));
     // shed tracks: engines peeking out of the doors, and one outside having a rest
     for (let i = TRACKS - 3; i < TRACKS; i++) {
       const loco = makeLoco(pick(locoColors), true), tender = makeTender();
@@ -196,6 +271,8 @@ class Depot {
     this.group.add(this.shunterGroup);
 
     this.washParts();
+    this.houseParts();
+    this.visit = null; // what the train's doing here, once it's turned in: { choice: 'wash' | 'paint' | 'sleep', ... } (main.js)
     this.scene.add(this.group);
     this.group.updateMatrixWorld(true);
     this.washPoint = this.group.localToWorld(new V3(this.x(V0), 2, BRUSH_U)); // middle of the brushes
@@ -206,23 +283,32 @@ class Depot {
   // yard coordinates -> world position
   at(u, v, y, target = new V3()) { return target.copy(this.p).addScaledVector(this.t, u).addScaledVector(this.lat, v).setY(this.p.y + y); }
 
-  // The wash, as distances along the yard loop (whose ramps in and out are the same, so u = 0 is half way).
-  washSpan() { const h = this.loop.length / 2; return [h + WASH_U[0], h + WASH_U[1]]; }
+  get roadNames() { return ROADS; }
+  get fanU() { return FAN_U; }
+  // Where things are along the yard (u): the wash, the depot building, and the places to stop.
+  get spots() { return { wash: WASH_U, house: HOUSE_U, menu: MENU_U, sleep: SLEEP_U }; }
 
   // A good spot to watch the train go through the wash from: beside the main line, just past the
   // brushes, looking back at them and the wash's entrance.
-  washView(pos, look) { this.at(31, -12, 10, pos); this.at(16, V0, 1.8, look); }
+  // head: how far along the yard the front of the train is; the view slides along with the engine
+  washView(pos, look, head) {
+    const u = THREE.MathUtils.clamp(head - 8, W0 + 4, WASH_U[1] - 4);
+    this.at(u + 4, -10, 6.5, pos); this.at(u, V0, 2.2, look);
+  }
 
-  // How far the yard loop is from the main line, at u along it.
-  loopOffset(u) { return V0 * smooth(LOOP_OUT[0], LOOP_OUT[1], u) * smooth(LOOP_BACK[1], LOOP_BACK[0], u); }
+  // How far the approach is from the main line at u along it, and each road (k: 0 wash, 1 paint, 2 sleep).
+  approachOffset(u) { return V0 * smooth(APPROACH[0], APPROACH[1], u); }
+  roadOffset(k, u) {
+    if (u < BACK[2][0]) return V0 + (ROAD_V[k] - V0) * smooth(FAN_U, ROADS_OUT[k === 2 ? 1 : 0], u);
+    return V0 * smooth(BACK[0][1], BACK[0][0], u) + (k >= 1 ? 6 * smooth(BACK[1][1], BACK[1][0], u) : 0) + (k >= 2 ? 6 * smooth(BACK[2][1], BACK[2][0], u) : 0);
+  }
+  mergeU(k) { return MERGE_U[k]; }
 
   // The train wash's frame, walls and signs (baked with the rest of the yard).
   trainWash(parent) {
-    const m = mats(), x = this.x(V0), half = 2.85, top = 6.6;
+    const m = mats(), x = this.x(V0), half = 2.6, top = 6.6;
     const [u0, u1] = WASH_U, len = u1 - u0, mid = (u0 + u1) / 2;
-    if (!M.washSign) {
-      const tex = textTexture('🫧 TRAIN WASH 🫧', '#1f6fc4');
-      M.washSign = nightGlow(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, roughness: 0.6 }), 'emissiveIntensity', 0.7);
+    if (!M.washBlue) {
       M.washBlue = new THREE.MeshStandardMaterial({ color: 0x2f8fe0, roughness: 0.5 });
       M.washPipe = new THREE.MeshStandardMaterial({ color: 0xd8dde3, metalness: 0.6, roughness: 0.35 });
       // bright strip lights (on after dark), and a cool white glow round the entrances
@@ -235,7 +321,7 @@ class Depot {
       box(parent, M.washBlue, 0.34, 0.35, len, x + this.side * s * half, 1.1, mid);
     }
     // gantries: posts and a beam across the top at each end, at the spray bars and over the brushes
-    for (const u of [u0, 6, 14, 24, 31, u1]) {
+    for (const u of [u0, W0 + 4, W0 + 12, W0 + 22, W0 + 29, u1]) {
       for (const s of [-1, 1]) box(parent, M.washBlue, 0.4, top + 0.55, 0.4, x + this.side * s * half, (top - 0.55) / 2, u);
       box(parent, M.washBlue, half * 2 + 0.4, 0.45, 0.5, x, top, u);
       box(parent, M.washLight, half * 2 - 0.5, 0.12, 0.22, x, top - 0.29, u); // a strip light under each beam
@@ -247,7 +333,7 @@ class Depot {
       parent.add(h);
     }
     // spray bars: pipes up the posts and across the top, with nozzles pointing in
-    for (const u of [6, 31]) {
+    for (const u of [W0 + 4, W0 + 29]) {
       for (const s of [-1, 1]) {
         const px = x + this.side * s * (half - 0.35);
         cyl(parent, M.washPipe, 0.09, 0.09, top - 0.3, px, (top - 0.3) / 2, u + 0.35, 8);
@@ -255,16 +341,174 @@ class Depot {
       }
       box(parent, M.washPipe, half * 2 - 0.6, 0.16, 0.16, x, top - 0.45, u + 0.35);
     }
-    // signs over both ends
-    const signGeo = new THREE.BoxGeometry(6.5, 1.3, 0.2);
-    const plain = M.washBlue;
+  }
+
+  // The depot building: a long brick building over all three roads, each in its own bay with a big
+  // door at both ends and a sign over it. The wash bay's open along the main line side (pillars
+  // holding up the roof), so you can watch the brushes; the paint shop in the middle has vents along
+  // the ridge that puff out clouds of paint when it's repainting a train; and the sleeping shed has
+  // roller shutters that come down while the train's asleep inside.
+  depotHouse(parent) {
+    const m = mats(), [u0, u1] = HOUSE_U, len = u1 - u0, mid = (u0 + u1) / 2;
+    const h = 8, dw = 2.3, dh = 6.4, [va, vb] = HOUSE_V, vc = (va + vb) / 2, half = (vb - va) / 2;
+    if (!M.houseSigns) {
+      M.houseSigns = [['🫧 WASH', '#1f6fc4'], ['🎨 PAINT', '#b8432e'], ['😴 SLEEP', '#5b3fa0']].map(([text, ink]) => {
+        const tex = textTexture(text, ink);
+        return nightGlow(new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, roughness: 0.6 }), 'emissiveIntensity', 0.7);
+      });
+      M.inside = new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 1 });
+    }
+    const X = (v) => this.x(v);
+    // end walls, each with three doorways (and a sign over each)
+    const xa = Math.min(X(va), X(vb)), xb = Math.max(X(va), X(vb));
+    const wall = new THREE.Shape();
+    wall.moveTo(xa, 0); wall.lineTo(xb, 0); wall.lineTo(xb, h); wall.lineTo(xa, h); wall.lineTo(xa, 0);
+    for (const v of ROAD_V) {
+      const hole = new THREE.Path(), c = X(v);
+      hole.moveTo(c - dw, 0.01); hole.lineTo(c - dw, dh); hole.lineTo(c + dw, dh); hole.lineTo(c + dw, 0.01); hole.lineTo(c - dw, 0.01);
+      wall.holes.push(hole);
+    }
+    const geo = new THREE.ExtrudeGeometry(wall, { depth: 0.6, bevelEnabled: false });
+    const signGeo = new THREE.BoxGeometry(4.4, 1.1, 0.2), plain = m.brickDark;
     for (const [u, face] of [[u0, 5], [u1, 4]]) {
-      const mats6 = [plain, plain, plain, plain, plain, plain]; mats6[face] = M.washSign;
-      const sign = new THREE.Mesh(signGeo, mats6);
-      sign.position.set(x, top + 0.95, u + (face === 5 ? -0.3 : 0.3));
-      parent.add(sign);
+      const w = new THREE.Mesh(geo, m.brick);
+      w.position.set(0, -0.55, u - 0.3);
+      parent.add(w);
+      ROAD_V.forEach((v, k) => {
+        box(parent, m.brickDark, dw * 2 + 0.8, 0.5, 0.8, X(v), dh - 0.3, u); // lintel
+        const mats6 = [plain, plain, plain, plain, plain, plain]; mats6[face] = M.houseSigns[k];
+        const sign = new THREE.Mesh(signGeo, mats6);
+        sign.position.set(X(v), dh + 0.7, u + (face === 5 ? -0.42 : 0.42));
+        parent.add(sign);
+      });
+    }
+    // the far side: a brick wall with windows; between the bays, plain walls; the wash bay's side: pillars
+    box(parent, m.brick, 0.5, h, len, X(vb - 0.25), h / 2 - 0.55, mid);
+    box(parent, M.inside, 0.1, h - 0.6, len - 0.8, X(vb - 0.57), h / 2 - 0.85, mid);
+    for (let z = u0 + 6; z < u1 - 3; z += 8) box(parent, m.glass, 0.2, 2.2, 3.6, X(vb + 0.01), 4.4, z);
+    for (const v of [(ROAD_V[0] + ROAD_V[1]) / 2, (ROAD_V[1] + ROAD_V[2]) / 2]) box(parent, M.inside, 0.4, h - 0.6, len - 0.6, X(v), h / 2 - 0.85, mid);
+    // the wash bay's side: tall panes of glass in slim steel frames (on a low brick kerb), so you can
+    // watch the train being washed
+    if (!M.washGlass) {
+      M.washGlass = new THREE.MeshStandardMaterial({ color: 0xd8ecff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+      M.frame = new THREE.MeshStandardMaterial({ color: 0xe8eef2, metalness: 0.5, roughness: 0.4 });
+    }
+    const xg = X(va + 0.3), gTop = h - 1.75, kerb = 0.5, step = len / 8;
+    for (let i = 0; i <= 8; i++) box(parent, M.frame, 0.16, gTop - kerb, 0.16, xg, (gTop + kerb) / 2, Math.min(u0 + 0.3 + i * step, u1 - 0.3));
+    box(parent, m.brick, 0.6, 1.2, len, xg, h - 1.15, mid); // (brickwork above the glass, up to the roof)
+    box(parent, m.brick, 0.6, kerb + 0.55, len, xg, (kerb - 0.55) / 2, mid);
+    box(parent, M.washGlass, 0.05, gTop - kerb, len - 0.6, xg, (gTop + kerb) / 2, mid);
+    for (const y of [kerb + 0.05, gTop - 0.05]) box(parent, M.frame, 0.16, 0.12, len - 0.4, xg, y, mid); // frame along the top and bottom
+    for (const v of [va, vb]) box(parent, m.brickDark, 0.7, 0.5, len + 0.6, X(v + (v === va ? 0.3 : -0.25)), h - 0.3, mid); // trim along the eaves
+    box(parent, M.inside, half * 2 - 0.6, 0.1, len - 0.8, X(vc), h - 0.75, mid); // ceiling
+    // a pitched roof over the lot, with vents along the ridge (right over the paint shop)
+    const tri = new THREE.Shape(), rh = 4.6;
+    tri.moveTo(-half - 0.8, 0); tri.lineTo(half + 0.8, 0); tri.lineTo(0, rh); tri.lineTo(-half - 0.8, 0);
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: len + 1.6, bevelEnabled: false }), m.roof);
+    roof.position.set(X(vc), h - 0.55, u0 - 0.8);
+    parent.add(roof);
+    // strip lights along the paint shop's ceiling, and a lamp over every wash and paint door
+    if (!M.bayLight) M.bayLight = nightGlow(new THREE.MeshStandardMaterial({ color: 0xfff8ec, emissive: 0xfff0d8, roughness: 0.4 }), 'emissiveIntensity', 2.5);
+    for (let z = u0 + 6; z < u1 - 3; z += 9) box(parent, M.bayLight, 1.6, 0.12, 3.2, X(ROAD_V[1]), h - 0.86, z);
+    for (const u of [u0 - 0.7, u1 + 0.7]) for (const v of [ROAD_V[0], ROAD_V[1]]) {
+      box(parent, m.black, 1.2, 0.25, 0.7, X(v), dh + 1.55, u);
+      box(parent, M.bayLight, 1, 0.1, 0.5, X(v), dh + 1.4, u);
+      const halo = new THREE.Sprite(mats().halo);
+      halo.position.set(X(v), dh + 1.3, u); halo.scale.setScalar(3.2);
+      parent.add(halo);
+    }
+    this.vents = [];
+    this.ventY = h - 0.55 + rh + 1.2;
+    for (let z = u0 + 10; z < u1 - 5; z += 14) {
+      box(parent, m.black, 1.4, 1.8, 1.4, X(ROAD_V[1]), this.ventY - 0.9, z);
+      box(parent, m.black, 2, 0.25, 2, X(ROAD_V[1]), this.ventY, z);
+      this.vents.push(z);
     }
   }
+
+  // The moving parts of the depot house: the roller shutters, and clouds of paint from the vents.
+  houseParts() {
+    const x = this.x(ROAD_V[2]), dw = 2.3, dh = 6.4;
+    if (!M.shutter) M.shutter = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.5, roughness: 0.5, map: shutterTexture() });
+    const geo = new THREE.BoxGeometry(dw * 2 + 0.3, dh, 0.12).translate(0, -dh / 2, 0); // hangs down from its top edge
+    this.shutters = [HOUSE_U[0] - 0.5, HOUSE_U[1] + 0.5].map((u) => {
+      const sh = new THREE.Mesh(geo, M.shutter);
+      sh.position.set(x, dh - 0.6, u);
+      sh.scale.y = 0.02;
+      sh.castShadow = true;
+      this.group.add(sh);
+      return sh;
+    });
+    this.shut = 0; this.shutTarget = 0;
+    const tex = puffTexture();
+    this.paintPuffs = Array.from({ length: 48 }, () => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+      s.visible = false;
+      this.group.add(s);
+      return { s, life: 0, max: 1, vel: new V3() };
+    });
+  }
+
+  // A burst of coloured clouds out of the roof vents.
+  puffPaint(color) {
+    for (const z of this.vents) for (let k = 0; k < 4; k++) {
+      const p = this.paintPuffs.find((p) => !p.s.visible);
+      if (!p) return;
+      p.s.position.set(this.x(ROAD_V[1]), this.ventY + 0.4, z);
+      p.vel.set((Math.random() - 0.5) * 1.5, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 1.5);
+      p.s.material.color.setHex(color);
+      p.life = -k * 0.25; p.max = 2.5 + Math.random();
+      p.s.visible = true; p.s.material.opacity = 0;
+    }
+  }
+
+  updateHouse(dt, train) {
+    // shutters: roll down (or up) over a few seconds
+    this.shut += Math.max(-dt / 3, Math.min(dt / 3, this.shutTarget - this.shut));
+    for (const sh of this.shutters) sh.scale.y = Math.max(0.02, this.shut);
+    for (const p of this.paintPuffs) {
+      if (!p.s.visible) continue;
+      p.life += dt;
+      if (p.life < 0) continue;
+      const f = p.life / p.max;
+      if (f >= 1) { p.s.visible = false; continue; }
+      p.s.position.addScaledVector(p.vel, dt);
+      p.s.scale.setScalar(2 + f * 9);
+      p.s.material.opacity = 0.9 * (1 - f) * Math.min(1, p.life * 4);
+    }
+    // repainting: each car gets its new colours as its middle passes the paint guns, inside
+    const v = this.visit;
+    if (!train || v?.choice !== 'paint') return;
+    train.cars.forEach((car, i) => {
+      if (v.painted.has(i)) return;
+      const { u, v: cv } = this.local(car.group.position.x, car.group.position.z);
+      if (Math.abs(cv - ROAD_V[1]) > 3 || u < PAINT_U || u > HOUSE_U[1]) return;
+      const color = i < 2 ? v.scheme.loco : v.scheme.coaches[(i - 2) % v.scheme.coaches.length];
+      repaintCar(car, color);
+      if (train.dirt.cars[i]) train.dirt.cars[i].amount = 0; // (fresh paint: spotless)
+      v.painted.add(i);
+      this.puffPaint(color);
+      this.justPainted = true;
+    });
+  }
+
+  // Where the real lights go after dark ([u, v, y, colour, strength]): all the way along the bay the train's
+  // going through and out of its far door (so you can see its new colours), or else in the wash bay
+  // and over the tracks where the train stops to choose.
+  lightSpots() {
+    const c = this.visit?.choice, WARM = 0xfff0d8, COOL = 0xd6ecff, y = 6.3;
+    if (c === 'paint') return [[HOUSE_U[0] + 10, ROAD_V[1], y, WARM], [PAINT_U - 4, ROAD_V[1], y, WARM], [HOUSE_U[1] - 10, ROAD_V[1], y, WARM], [HOUSE_U[1] + 8, ROAD_V[1] - 2, 8, WARM, 1.4]];
+    if (c === 'wash') return [[W0 + 5, V0, 5.6, COOL], [W0 + 17, V0, 5.6, COOL], [W0 + 29, V0, 5.6, COOL], [HOUSE_U[1] + 8, V0 - 1, 8, WARM, 1.4]];
+    return [[W0 + 9, V0, 5.6, COOL], [W0 + 26, V0, 5.6, COOL], [MENU_U + 4, 6, 7, WARM, 1.2], [-40, 8, 7, WARM]];
+  }
+
+  // Looking over the yard from behind the train, while you choose what to do.
+  menuView(pos, look) { this.at(MENU_U - 30, -13, 15, pos); this.at(-25, 16, 0, look); }
+  // A good spot to watch the train come out of the depot house: beside it, past the far door.
+  houseView(pos, look) { this.at(HOUSE_U[1] + 34, -8, 10, pos); this.at(HOUSE_U[1] - 2, ROAD_V[1], 3, look); }
+  // ... and to watch it go to sleep: off past the far end, looking at its door (and the sky)
+  sleepView(pos, look) { this.at(HOUSE_U[1] + 26, ROAD_V[2] + 5, 10, pos); this.at(HOUSE_U[1] - 4, ROAD_V[2] - 2, 4.5, look); }
+
 
   // The moving parts of the wash: spinning brushes, water spray and bubbles.
   washParts() {
@@ -280,7 +524,7 @@ class Depot {
     // two pairs of tall brushes either side, and one long one across the top
     const tallGeo = new THREE.CylinderGeometry(0.55, 0.55, 3.5, 18);
     this.brushes = [];
-    for (const [u, mat] of [[14, M.brushes[0]], [19, M.brushes[1]]]) {
+    for (const [u, mat] of [[W0 + 12, M.brushes[0]], [W0 + 17, M.brushes[1]]]) {
       for (const s of [-1, 1]) {
         const b = new THREE.Mesh(tallGeo, mat);
         b.position.set(x + this.side * s * 2.1, 2.45, u);
@@ -290,7 +534,7 @@ class Depot {
       }
     }
     const topArm = new THREE.Group();
-    topArm.position.set(x, 5.8, 24); topArm.rotation.z = Math.PI / 2;
+    topArm.position.set(x, 5.8, W0 + 22); topArm.rotation.z = Math.PI / 2;
     const tb = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 4.6, 18), M.brushes[0]);
     tb.castShadow = true;
     topArm.add(tb); g.add(topArm);
@@ -327,7 +571,7 @@ class Depot {
   }
 
   updateWash(dt, train) {
-    const target = train && this.trainInWash(train) ? 1 : 0;
+    const target = train && this.visit?.choice === 'wash' && this.trainInWash(train) ? 1 : 0; // (only when you asked for a wash)
     this.washOn += (target - this.washOn) * (1 - Math.exp(-dt * (target ? 3 : 1)));
     const on = this.washOn, x = this.x(V0);
     for (const b of this.brushes) b.mesh.rotation.y += dt * on * 7 * b.dir;
@@ -338,7 +582,7 @@ class Depot {
         if (this.sprayAcc < 1) continue;
         this.sprayAcc -= 1;
         const s = Math.random() < 0.5 ? -1 : 1, overhead = Math.random() < 0.25;
-        const u = (Math.random() < 0.5 ? 6 : 31) + 0.35;
+        const u = W0 + (Math.random() < 0.5 ? 4 : 29) + 0.35;
         if (overhead) {
           p.p.set(x + this.side * (Math.random() * 2 - 1) * 2.3, 6.0, u);
           p.v.set((Math.random() - 0.5) * 0.6, -4 - Math.random() * 3, (Math.random() - 0.5) * 1.2);
@@ -362,7 +606,7 @@ class Depot {
         if (this.bubAcc < 1) continue;
         this.bubAcc -= 1;
         const s = Math.random() < 0.5 ? -1 : 1;
-        p.p.set(x + this.side * s * (1.6 + Math.random() * 0.6), 0.6 + Math.random() * 4, 12 + Math.random() * 14);
+        p.p.set(x + this.side * s * (1.6 + Math.random() * 0.6), 0.6 + Math.random() * 4, W0 + 10 + Math.random() * 14);
         p.v.set(this.side * s * (Math.random() * 0.6), 0.5 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8);
         p.life = 2 + Math.random() * 2;
       }
@@ -381,6 +625,28 @@ class Depot {
     for (const p of list) if (p.life > 0) { a[n * 3] = p.p.x; a[n * 3 + 1] = p.p.y; a[n * 3 + 2] = p.p.z; n++; }
     geo.setDrawRange(0, n);
     geo.attributes.position.needsUpdate = true;
+  }
+
+  // Track along a path (from path() below), swept smoothly round its curves. level: 1 for track that
+  // branches off the line, 2 for track branching off that (drawn just under what it branches off,
+  // where they overlap at the points). No sleepers for the first few metres, where it's still on top
+  // of the track it's leaving.
+  layPath(parent, pts, level) {
+    const m = mats();
+    if (!M.ballastL) M.ballastL = [1, 2].map((k) => { const b = M.ballast.clone(); b.polygonOffset = true; b.polygonOffsetFactor = b.polygonOffsetUnits = k; return b; });
+    const S = pts.map((q) => {
+      const fx = Math.sin(q.a) * this.side, fz = Math.cos(q.a);
+      return { d: q.d, p: new V3(this.x(q.v), -0.004 * level, q.u), r: new V3(fz, 0, -fx), a: Math.atan2(fx, fz) };
+    });
+    const mesh = (prof, mat, us) => parent.add(new THREE.Mesh(sweep(S, prof, us), mat));
+    mesh([[-2.3, -0.6], [-1.7, 0.03], [1.7, 0.03], [2.3, -0.6]], M.ballastL[level - 1], 0.4);
+    for (const o of [-0.75, 0.75]) mesh([[o - 0.07, 0.12], [o - 0.07, RAIL_TOP], [o + 0.07, RAIL_TOP], [o + 0.07, 0.12]], m.rail, 1);
+    const len = S[S.length - 1].d;
+    for (let d = 10.4, k = 0; d < len - 0.2; d += 0.75) {
+      while (S[k + 1].d < d) k++;
+      const a = S[k], b = S[k + 1], f = (d - a.d) / (b.d - a.d);
+      box(parent, m.sleeper, 2.5, 0.16, 0.28, mix(a.p.x, b.p.x, f), 0.1 + a.p.y, mix(a.p.z, b.p.z, f), mix(a.a, b.a, f));
+    }
   }
 
   // straight piece of track from (v1, u1) to (v2, u2)
@@ -498,8 +764,10 @@ class Depot {
   // a stack of shipping containers waiting to go on a train
   containers(parent, r, u, v) {
     const cols = [0xd23c3c, 0x2c6db0, 0xe3a21a, 0x2f8f5a, 0xe9e2d0, 0x8e5bd6];
+    const height = [0, 0, 0]; // how high each pile is (a container only goes on top of another)
     for (let row = 0; row < 3; row++) for (let k = 0; k < 3 - (row === 2 ? 1 : 0); k++) {
-      if (row > 0 && r() < 0.3) continue;
+      if (height[k] < row || (row > 0 && r() < 0.3)) continue;
+      height[k]++;
       box(parent, contMat(cols[Math.floor(r() * cols.length)]), 2.5, 2.6, 6.1, this.x(v + k * 2.8), 0.75 + row * 2.62, u);
     }
   }
@@ -551,6 +819,7 @@ class Depot {
 
   update(dt, train) {
     this.updateWash(dt, train);
+    this.updateHouse(dt, train);
     // turntable: turn half way round, pause, repeat
     if (this.ttPause > 0) this.ttPause -= dt;
     else {
@@ -564,7 +833,7 @@ class Depot {
     const cycle = 26, k = (sh.t % cycle) / cycle;
     const pos = k < 0.4 ? smooth(0, 0.4, k) : k < 0.5 ? 1 : k < 0.9 ? 1 - smooth(0.5, 0.9, k) : 0;
     const prevZ = this.shunterGroup.position.z;
-    this.shunterGroup.position.z = mix(leadU(vOf(2)) + 22, BUFFER_U - 30, pos);
+    this.shunterGroup.position.z = mix(leadU(vOf(2)) + 22, BUFFER2_U - 32, pos);
     const ds = this.shunterGroup.position.z - prevZ;
     for (const c of [sh.loco, sh.tender]) for (const w of c.wheels) w.mesh.rotation.x += ds / w.r;
   }
@@ -572,6 +841,7 @@ class Depot {
   dispose() {
     this.scene.remove(this.group);
     this.sprayGeo.dispose(); this.bubGeo.dispose();
+    this.shutters[0].geometry.dispose();
     for (const o of [this.statics, this.ttGroup, this.wash]) o.traverse((c) => { if (c.isMesh) c.geometry.dispose(); });
   }
 }
@@ -579,9 +849,9 @@ class Depot {
 export class DepotManager {
   constructor(scene, net) {
     this.scene = scene; this.net = net; this.list = new Set(); this.count = 0;
-    // after dark, real lights shine down inside the nearest train wash (a fixed pair, moved to
-    // whichever wash is nearest: adding and removing lights would make three.js recompile shaders)
-    this.washLights = [0, 1].map(() => { const l = new THREE.PointLight(0xd6ecff, 0, 26, 1.2); scene.add(l); return l; });
+    // after dark, real lights shine at the nearest depot: a fixed few, moved to wherever the train is
+    // (adding and removing lights would make three.js recompile shaders, and each one costs a bit)
+    this.lamps = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffffff, 0, 30, 1.2); scene.add(l); return l; });
   }
 
   // Build a depot beside a depot edge, on whichever side is clear of other track. By the sea it
@@ -651,12 +921,14 @@ export class DepotManager {
       if (dp.p.distanceTo(pos) < 700) dp.update(dt, train);
       if (!nearest || dp.washPoint.distanceToSquared(pos) < nearest.washPoint.distanceToSquared(pos)) nearest = dp;
     }
-    this.washLights.forEach((l, i) => {
-      l.intensity = nearest ? 40 * lights : 0;
-      if (nearest) nearest.at(WASH_U[0] + (i + 0.5) * (WASH_U[1] - WASH_U[0]) / 2, V0, 5.6, l.position);
+    const spots = nearest?.lightSpots() ?? [];
+    this.lamps.forEach((l, i) => {
+      const sp = spots[i];
+      l.intensity = sp ? 40 * lights * (sp[4] ?? 1) : 0;
+      if (sp) { nearest.at(sp[0], sp[1], sp[2], l.position); l.color.setHex(sp[3]); }
     });
   }
 
   // where the brushes are in the train washes near pos (for cleaning the train)
-  washPoints(pos) { return [...this.list].filter((dp) => dp.washPoint.distanceTo(pos) < 300).map((dp) => dp.washPoint); }
+  washPoints(pos) { return [...this.list].filter((dp) => dp.visit?.choice === 'wash' && dp.washPoint.distanceTo(pos) < 300).map((dp) => dp.washPoint); }
 }

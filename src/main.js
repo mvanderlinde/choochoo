@@ -8,7 +8,7 @@ import { createWorld, SKY_HORIZON } from './world.js';
 import { Train } from './train.js';
 import { Sound } from './audio.js';
 import { Weather } from './weather.js';
-import { DepotManager } from './depot.js';
+import { DepotManager, PAINTS } from './depot.js';
 import { DayNight } from './daynight.js';
 import { setClimateSeed, WATER_Y } from './heights.js';
 import { setStartBiome } from './biomes.js';
@@ -57,6 +57,8 @@ roads.crossings = grandCrossings; terrain.crossings = grandCrossings; grandCross
 // ?bridge=1 for lots of grand bridges, or ?bridge=suspension (cantilever, towers, arch, stayed, viaduct) for lots of one design
 const bridgeParam = new URLSearchParams(location.search).get('bridge');
 if (bridgeParam) { net.grandEvery = 2; if (STYLES.includes(bridgeParam)) grandCrossings.force = bridgeParam; }
+// ?depot=1: a depot just after the first station, and lots more after it
+if (new URLSearchParams(location.search).get('depot')) net.depotSoon = true;
 net.onEdgeAdded = (e) => {
   if (e.wantsStation) {
     const st = stations.create(e);
@@ -144,9 +146,16 @@ function press(key) {
       grandCrossings.hornHeard(train.loco.group.position, sound); // a ship nearby toots back
       for (const c of crossingsAhead()) if (c.dist > -70 && c.dist < 330) roads.activate(c.road);
       break;
-    case 'ArrowLeft': train.choose('left'); sound.click(); break;
-    case 'ArrowRight': train.choose('right'); sound.click(); break;
-    case 'ArrowUp': case 'ArrowDown': break;
+    case 'ArrowLeft': case 'ArrowRight': case 'ArrowUp':
+      if (menu) { // choosing what to do at a depot
+        if (key === 'ArrowUp') choose(menu.sel);
+        else { menu.sel = (menu.sel + (key === 'ArrowLeft' ? -1 : 1) + menu.options.length) % menu.options.length; showMenuSel(); sound.click(); }
+        break;
+      }
+      if (key === 'ArrowLeft') { train.choose('left'); sound.click(); }
+      if (key === 'ArrowRight') { train.choose('right'); sound.click(); }
+      break;
+    case 'ArrowDown': break;
     case 'c': case 'C': camMode = (camMode + 1) % CAM_MODES; break;
     case 'm': case 'M': minimap.toggle(); break;
     case 'f': case 'F':
@@ -265,6 +274,9 @@ function updateStations(next, crossing) {
   else if (activeStop) setHint(`🚉 ${activeStop.name}`); // the station's name while people get on and off
   else if (drawNow && drawNow.dist > -3 && drawNow.dist < 300 && grandCrossings.drawClosed(drawNow.cr)) setHint('⛵🌉');
   else if (drawNow && drawNow.cr.draw.state === 'done' && train.speed < 0.05 && drawNow.dist > -3 && drawNow.dist < 5) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
+  else if (menu) setHint(''); // (the depot's choices are on screen)
+  else if (yard?.dp.visit?.sleep && yard.dp.visit.sleep !== 'awake' && yard.dp.visit.sleep !== 'going') setHint('😴 💤');
+  else if (yard?.dp.visit?.sleep === 'awake' && train.speed < 0.05) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
   else if (!everMoved) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
   else if (crossing && !crossing.road.active && crossing.dist > 0 && crossing.dist < 200 && (!ahead || crossing.dist < next.dist) && train.speed > 0.05) setHint(touch ? '🚗 Tap 📯' : '🚗 Press SPACE');
   else if (ahead && next.dist < 250 && train.speed > 0.05) setHint(touch ? '🚉 Tap ⬇️' : '🚉 Press ⬇️');
@@ -272,29 +284,116 @@ function updateStations(next, crossing) {
 }
 let everMoved = false;
 
-// ---------- train wash ----------
-// The wash on our route (if we turned into a depot): how far the head of the train is from its
-// entrance, and how far the head still has to go until the tail is out of it again.
-const WASH_SPEED = 4;    // m/s through the wash
-const WASH_BRAKE = 2.5;  // gentle braking down to it
+// ---------- depots ----------
+// Turn into a depot's yard and the train stops just inside it, where its track splits three ways; then
+// you pick what to do there (⬅ ➡ to choose, ⬆ to go, or tap one), and that picks the way: through the
+// train wash, through the paint shop (in one end, out of the other in new colours), or into the
+// sleeping shed until morning. Each runs through its own bay of the depot building. The train drives
+// itself the rest of the way through (⬇ still stops it).
+const DEPOT_SPEED = 4;   // m/s through the wash and the depot house
+const DEPOT_BRAKE = 2.5; // gentle braking down to it
 const lastCar = train.cars[train.cars.length - 1];
 const TRAIN_LEN = -(lastCar.center - lastCar.length / 2);
-function washAhead() {
-  for (const { edge, start } of train.routeAhead(300)) {
-    if (!edge.yard) continue;
-    const [a, b] = edge.yard.washSpan();
-    const w = { dp: edge.yard, toWash: start + a, left: start + b + TRAIN_LEN };
-    return w.left > 0 ? w : null;
-  }
-  return null;
+const OPTIONS = { wash: '🫧 Train Wash', paint: '🎨 Repaint Train', sleep: '😴 Sleep Until Morning' };
+const menuEl = document.getElementById('depotMenu');
+let menu = null; // { dp, options, sel } while the choice is on screen
+let paintNo = 0;  // which paint scheme the train's wearing (depot.js PAINTS)
+
+function openMenu(dp) {
+  if (menu) return;
+  const options = ['wash', 'paint', 'sleep'];
+  menu = { dp, options, sel: 0 };
+  menuEl.replaceChildren(...options.map((o, i) => {
+    const b = document.createElement('button');
+    b.textContent = OPTIONS[o];
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); start(); choose(i); });
+    return b;
+  }));
+  menuEl.classList.add('on');
+  showMenuSel();
+  sound.chime();
 }
-// Slow down on the way in and roll through at a gentle pace (⬇ still stops the train).
-function washAssist(w, throttle) {
-  if (!w) return throttle;
-  const limit = Math.sqrt(WASH_SPEED ** 2 + 2 * WASH_BRAKE * Math.max(0, w.toWash - 5));
+function showMenuSel() { [...menuEl.children].forEach((b, i) => b.classList.toggle('sel', i === menu.sel)); }
+function closeMenu() { menu = null; menuEl.classList.remove('on'); }
+function choose(i) {
+  if (!menu) return;
+  const dp = menu.dp, choice = menu.options[i];
+  dp.visit = { choice, painted: new Set() };
+  dp.fan.pick = dp.roads[choice]; // (which way the train goes at the split)
+  if (choice === 'paint') {
+    paintNo = (paintNo + 1 + Math.floor(Math.random() * (PAINTS.length - 1))) % PAINTS.length; // (never the same again)
+    dp.visit.scheme = PAINTS[paintNo];
+  }
+  if (choice === 'sleep') dp.visit.sleep = 'going';
+  closeMenu();
+  sound.ding();
+}
+
+// Once we've turned into a depot (the train's on its approach or one of its roads): how far the
+// train's head is from the place to stop and choose, the wash and the depot building, and how far
+// until the tail's out of them. (Measured along the yard, which the roads run nearly straight along.)
+function yardAhead() {
+  const dp = train.edge.yard;
+  if (!dp) return null;
+  const p = train.loco.group.position, head = dp.local(p.x, p.z).u + train.loco.length / 2, sp = dp.spots;
+  return { dp, toMenu: sp.menu - head, toWash: sp.wash[0] - head, washLeft: sp.wash[1] + TRAIN_LEN - head,
+    toHouse: sp.house[0] - head, houseLeft: sp.house[1] + TRAIN_LEN - head, toSleep: sp.sleep - head };
+}
+
+// Roll gently up to `to` and through at a walking pace until the tail's out (`left` metres more).
+function creep(to, left, throttle, stopAt = Infinity) {
+  if (left < 0) return throttle;
+  let limit = Math.sqrt(DEPOT_SPEED ** 2 + 2 * DEPOT_BRAKE * Math.max(0, to - 5));
+  limit = Math.min(limit, Math.sqrt(2 * DEPOT_BRAKE * Math.max(0, stopAt - 0.2)));
   train.speed = Math.min(train.speed, limit);
-  if (w.toWash < 40 && throttle >= 0) return train.speed < WASH_SPEED ? 1 : 0; // creep in and through
-  return Math.min(throttle, 0);
+  if (throttle < 0) return throttle;
+  return train.speed < Math.min(limit, 9) - 0.05 ? 1 : 0;
+}
+
+function depotAssist(y, throttle, dt) {
+  if (!y) { if (menu) closeMenu(); return throttle; }
+  const dp = y.dp, v = dp.visit;
+  if (!v) {
+    if (y.toMenu < -3) return throttle; // (somehow past it already)
+    train.speed = Math.min(train.speed, Math.sqrt(2 * 4 * Math.max(0, y.toMenu - 0.2)));
+    if (train.speed < 0.05 && y.toMenu < 3) openMenu(dp);
+    return Math.min(throttle, 0);
+  }
+  if (v.choice === 'wash') return creep(y.toWash, y.washLeft, throttle);
+  if (v.choice === 'paint') return creep(y.toHouse, y.houseLeft, throttle);
+  // sleep: into the depot house and stop; the shutters come down, and time flies until morning
+  if (v.sleep === 'going') {
+    const t = creep(y.toSleep - 30, Infinity, throttle, y.toSleep); // (no need to dawdle: it's going to bed)
+    if (train.speed < 0.05 && y.toSleep < 1) { v.sleep = 'closing'; dp.shutTarget = 1; sound.say('Good night!'); }
+    return t;
+  }
+  if (v.sleep === 'closing' && dp.shut >= 1) {
+    // sleep until 7 in the morning, whatever the time now: the hours fly by in about 8 seconds
+    v.sleep = 'sleeping';
+    v.hours = (7 - dayNight.hour + 24) % 24 || 24;
+    v.rate = Math.max(1, v.hours / 8);
+  }
+  if (v.sleep === 'sleeping') {
+    const h = Math.min(v.hours, v.rate * dt);
+    dayNight.hour = (dayNight.hour + h) % 24; v.hours -= h;
+    if (v.hours <= 0) { v.sleep = 'opening'; dp.shutTarget = 0; }
+  }
+  if (v.sleep === 'opening' && dp.shut <= 0) { v.sleep = 'awake'; sound.say('Good morning!'); setTimeout(() => sound.horn(), 1200); }
+  if (v.sleep !== 'awake') { train.speed = 0; return 0; }
+  return throttle;
+}
+
+// Watch from somewhere good: over the yard while choosing, by the wash, by the depot house's far
+// door as the newly painted train comes out, or the whole house while the train sleeps.
+function depotView(pos, look) {
+  if (!yard) return false;
+  const { dp } = yard, v = dp.visit;
+  if (menu) { dp.menuView(pos, look); return true; }
+  if (v?.choice === 'wash' && yard.toWash < 70 && yard.washLeft > 0) { dp.washView(pos, look, dp.spots.wash[0] - yard.toWash); return true; }
+  if (v?.choice === 'paint' && yard.toHouse < 30 && yard.houseLeft > 0) { dp.houseView(pos, look); return true; }
+  // (and after waking up, until the engine's well out of the shed: the usual camera behind it would be up in the roof)
+  if (v?.choice === 'sleep' && yard.toHouse < 30 && (v.sleep !== 'awake' || dp.spots.house[1] + 24 - (dp.spots.house[0] - yard.toHouse) > 0)) { dp.sleepView(pos, look); return true; }
+  return false;
 }
 
 // ---------- drawbridges ----------
@@ -449,8 +548,7 @@ function updateCamera(dt, snap) {
     look.copy(st.trackPos).add({ x: 0, y: 1.5, z: 0 });
     k = 1 - Math.exp(-dt * 1.5);
   }
-  if (wash && wash.toWash < 70 && camMode !== 2) { // watch the train go through the train wash
-    wash.dp.washView(desired, look);
+  if (camMode !== 2 && depotView(desired, look)) { // watch what's going on at the depot
     k = 1 - Math.exp(-dt * 1.2);
   }
   if (snap) k = 1;
@@ -463,7 +561,7 @@ function updateCamera(dt, snap) {
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
-let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, wash = null;
+let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, yard = null;
 updateCamera(0, true);
 
 renderer.setAnimationLoop(() => {
@@ -472,8 +570,8 @@ renderer.setAnimationLoop(() => {
   const next = stationAhead();
   let throttle = !started ? 0 : held.has('ArrowUp') ? 1 : held.has('ArrowDown') ? -1 : 0;
   throttle = stopAssist(next, throttle);
-  wash = washAhead();
-  throttle = washAssist(wash, throttle);
+  yard = yardAhead();
+  throttle = depotAssist(yard, throttle, dt);
   drawNow = drawbridgeAhead();
   if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed);
   throttle = drawAssist(drawNow, throttle);
@@ -511,11 +609,17 @@ renderer.setAnimationLoop(() => {
   minimap.update();
   world.update(dt, camera);
   dayNight.update(dt, camera, weather.overcast ?? 0, tunnelBlend);
+  { // the engine's lamps go off while it's asleep in a depot
+    const v = yard?.dp.visit, asleep = !!v?.sleep && v.sleep !== 'going' && v.sleep !== 'awake', L = train.loco.lamps;
+    L.glow.visible = L.beam.visible = !asleep;
+    if (asleep) L.spot.intensity = 0;
+  }
   train.steamShade = 1 - 0.6 * dayNight.night;
   weather.update(dt, train.loco.group.position, camera, tunnelBlend, dayNight);
   train.dirt.update(dt, train.ds, (weather.s?.rain ?? 0) * (1 - tunnelBlend), weather.bw?.w, depots.washPoints(train.loco.group.position));
   weather.extraWater = train.dirt.washing ? 1 : 0; // the splashing of the wash (played with the rain sound)
   if (train.dirt.washDone) sound.ding();
+  for (const dp of depots.list) if (dp.justPainted) { dp.justPainted = false; sound.squish(); }
   const lp = train.loco.group.position;
   sun.position.copy(lp).addScaledVector(dayNight.sunDir, dayNight.sunHeight >= 0 ? 250 : -250); // sun or moon
   sun.target.position.copy(lp);

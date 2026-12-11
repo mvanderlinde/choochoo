@@ -42,6 +42,7 @@ function wheel(g, wheels, r, x, z, hubMat) {
 export function makeLoco(color = 0xd8342c, parked = false) {
   const g = new THREE.Group(), wheels = [];
   const body = MC(color), red = MC(0xc81e1e);
+  body.userData.paint = true; // (the parts a repaint at the depot changes)
   for (const x of [-0.8, 0.8]) {
     for (const z of [-0.9, 0.8, 2.5]) wheel(g, wheels, 0.8, x, z, red);
     wheel(g, wheels, 0.45, x, 4.4, red);
@@ -79,7 +80,7 @@ export function makeLoco(color = 0xd8342c, parked = false) {
   beam.position.set(0, 3.5, 5.6);
   beam.renderOrder = 2;
   g.add(glow, beam);
-  return { group: g, length: 11, wheels, chimneyTop: new THREE.Vector3(0, 5.2, 4.55) };
+  return { group: g, length: 11, wheels, chimneyTop: new THREE.Vector3(0, 5.2, 4.55), lamps: { spot, glow, beam } };
 }
 
 export function makeTender(color = 0xd8342c) {
@@ -87,7 +88,9 @@ export function makeTender(color = 0xd8342c) {
   for (const x of [-0.8, 0.8]) for (const z of [-2.1, -0.9, 0.9, 2.1]) wheel(g, wheels, 0.5, x, z, MC(0xc81e1e));
   add(g, box(1.3, 0.5, 6), black, 0, 0.95, 0);
   add(g, box(2.9, 0.2, 6.2), black, 0, 1.4, 0);
-  add(g, box(2.8, 1.9, 5.8), MC(color), 0, 2.45, 0);
+  const body = MC(color);
+  body.userData.paint = true;
+  add(g, box(2.8, 1.9, 5.8), body, 0, 2.45, 0);
   add(g, box(2.84, 0.12, 5.84), gold, 0, 2.0, 0);
   add(g, box(2.4, 0.4, 4.2), black, 0, 3.5, 0.4);
   for (let i = 0; i < 10; i++) {
@@ -107,7 +110,10 @@ export function makeCoach(color) {
   if (!coachMats.has(color)) {
     const side = new THREE.MeshStandardMaterial({ map: coachSideTexture(color), roughness: 0.5, emissive: 0xffffff, emissiveMap: litWindows });
     nightGlow(side, 'emissiveIntensity', 1.1);
-    coachMats.set(color, { side, plain: M(color) });
+    side.userData.paintSide = true;
+    const plain = M(color);
+    plain.userData.paint = true;
+    coachMats.set(color, { side, plain });
   }
   const { side, plain } = coachMats.get(color);
   add(g, box(2.9, 2.5, 12), [side, side, plain, plain, plain, plain], 0, 2.55, 0);
@@ -158,4 +164,19 @@ export function makeWagon(kind, color) {
     for (let z = -3.5; z <= 3.5; z += 1) add(g, box(2.86, 2.4, 0.1), MC(new THREE.Color(color).multiplyScalar(0.8).getHex()), 0, 2.6, z);
   }
   return { group: g, length: L, wheels };
+}
+
+// Give a car new paint (the train's own copies of its materials: see dirt.js).
+const sideTextures = new Map();
+export function repaintCar(car, color) {
+  car.group.traverse((m) => {
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (mat.userData.paint) mat.color.setHex(color);
+      if (mat.userData.paintSide) {
+        if (!sideTextures.has(color)) sideTextures.set(color, coachSideTexture(color));
+        mat.map = sideTextures.get(color);
+      }
+    }
+  });
 }

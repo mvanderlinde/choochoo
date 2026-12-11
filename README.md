@@ -36,7 +36,13 @@ The train gets dirtier the further it goes, with mud and soot building up from t
 
 Every so often the line runs past a train depot (anywhere but up in the mountains: by the sea the yard is always on the land side, and in the swamp it's built up on an embankment above the pools). It's a big yard full of sidings and parked passenger and freight trains, with engines peeking out of the engine shed. It also has a water tower, a coal stage, stacks of containers, and a turntable that slowly spins an engine round while a little shunting engine trundles up and down.
 
-You can drive into a depot too: just before the yard the line splits, and picking that way takes the train along the first siding and through the train wash, then back onto the main line. The train slows down on its own as it gets close, and the camera moves to watch it roll through the spinning brushes, spray and bubbles. Each car comes out clean and shiny. Depots are rare while the train is clean, but once it's really dirty they turn up much more often, about every kilometre and a half.
+You can drive into a depot too. Just before the yard the line splits, and if you take the depot's way, the train stops just inside the yard, where its track splits three ways, and you choose what to do: ⬅ ➡ to pick and ⬆ to go, or tap a choice. That picks the way the train goes, and each way runs through its own bay of the long brick depot building (with a sign over each door) before they merge again and rejoin the main line. The train drives itself through (⬇ still stops it), and the camera moves to watch:
+
+- **🫧 Train Wash**: through the wash bay, which has a glass wall along the main line side so you can watch the spinning brushes, spray and bubbles. Each car comes out clean and shiny.
+- **🎨 Repaint Train**: in one end of the paint shop and out of the other in a new colour scheme, with clouds of paint puffing out of the roof vents as each car gets done (fresh paint is spotless, too).
+- **😴 Sleep Until Morning**: into the sleeping shed, where the roller shutters come down and the hours fly by until 7 in the morning (about 8 seconds, whatever the time). Then the shutters go up, and off you go.
+
+Depots are rare while the train is clean, but once it's really dirty they turn up much more often, about every kilometre and a half.
 
 Day turns to night about every six minutes. At dusk the sky glows orange, then the stars and moon come out. The engine's headlamp, the coach windows and the red tail lamp switch on, along with car and bus headlights, platform lamps and town windows. They all switch off again at dawn. The engine's headlamp also comes on inside tunnels.
 
@@ -48,7 +54,7 @@ cd train-game
 python3 -m http.server 8765
 ```
 Then open http://localhost:8765 and click (or press any key) to start. Sound needs that first click.
-Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to start in a particular biome (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain` or `ocean`).
+Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?depot=1` to get a depot straight away (and lots more after it), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to start in a particular biome (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain` or `ocean`).
 
 ## Controls
 | Key | Action |
@@ -76,7 +82,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/crossings.js`: grand crossings: plans the river or highway corridor across the line (carved into the land via `carvers` in `heights.js`), and runs the ships and the highway traffic
 - `src/grandbridges.js`: the six grand bridge designs and their stone-arch approaches, merged into one mesh per material (plus a drawbridge's two lifting leaves)
 - `src/ships.js`: the big ships for the rivers
-- `src/depot.js`: train depots (yard layout, parked trains, shed, turntable, shunter); static parts are merged into one mesh per material
+- `src/depot.js`: train depots (yard layout and points, parked trains, shed, turntable, shunter, the wash and the depot house with its repaint and shutters); static parts are merged into one mesh per material
 - `src/daynight.js`: the clock, sun and moon, stars, and `nightGlow()`, which fades registered lamps on at dusk and off at dawn
 - `src/weather.js`: rain and snow, plus the sky, fog, light, clouds and frozen lakes, following the climate regions in `heights.js`
 - `src/roads.js`: roads, level crossings (lights and arms), and the cars, trucks and buses, including squashing

@@ -77,6 +77,7 @@ export class TrackNetwork {
     this.planCrossing = null; // (centre, tangent, rand) => a grand bridge's river or highway, or null if there's no room (main.js)
     this.grandRand = mulberry32(seed ^ 0x5bd1e995); // (its own dice, so the rest of a seed's world stays the same)
     this.grandEvery = 6; // edges between grand bridges, at least
+    this.depotSoon = false; // ?depot=1: depots as often as for a filthy train, starting straight away (main.js)
     this.ballastMat = new THREE.MeshStandardMaterial({ map: gravelTexture(), roughness: 1 });
     this.railMat = new THREE.MeshStandardMaterial({ color: 0x9aa0aa, metalness: 0.8, roughness: 0.35 });
     this.sleeperMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 });
@@ -104,7 +105,7 @@ export class TrackNetwork {
     const r = this.rand;
     // a grand bridge's line climbs up onto the bridge (rise) along long ramps either side of it
     const rise = opts.grand ? THREE.MathUtils.clamp(26 - trackBaseHeight(node.pos.x, node.pos.z), 12, 18) : 0, ramp = rise * 16;
-    const L = opts.station ? 260 : opts.depot ? 320 : opts.grand ? 2 * ramp + 320 : 170 + r() * 90;
+    const L = opts.station ? 260 : opts.depot ? 400 : opts.grand ? 2 * ramp + 320 : 170 + r() * 90;
     const k0 = opts.branch ? opts.branch * 0.0065 : node.curv;
     // each line has a preferred heading; branches push theirs apart so they fan out
     const pref = node.pref + (opts.branch ? opts.branch * 0.7 : (r() - 0.5) * 0.3);
@@ -277,32 +278,51 @@ export class TrackNetwork {
     return e;
   }
 
-  // A depot's yard loop: a second way from the start of the depot edge to its end, curving off into
-  // the yard, along the wash road (through the train wash) and back onto the main line. Its start
-  // becomes a junction; the main line stays the default, so you only go in if you pick it.
+  // A depot's yard: a second way from the start of the depot edge to its end. An approach curves off
+  // into the yard and splits in three (a "fan" node: main.js picks which way, when you choose what to
+  // do at the depot); the three roads run through the depot building side by side, merge back together
+  // one by one, and rejoin the main line at its end. The start becomes a junction; the main line
+  // stays the default, so you only go in if you pick it.
   makeYardLoop(node, main) {
-    const dp = main.depot, n = Math.round(main.length / STEP), pts = [];
-    const p = new V3(), t = new V3();
-    for (let i = 0; i <= n; i++) {
-      const d = (i / n) * main.length;
-      main.pointAt(d, p); main.tangentAt(d, t);
-      const lat = new V3(t.z, 0, -t.x).normalize().multiplyScalar(dp.side); // same as the yard's +v
-      pts.push(p.clone().addScaledVector(lat, dp.loopOffset(d - main.length / 2)));
-    }
-    const e = new Edge(node, pts);
-    e.spans = [];
-    e.yard = dp;
-    e.to = main.to; // both ways end at the same node
-    dp.loop = e;
-    this.register(node, e);
+    const dp = main.depot, H = main.length / 2, p = new V3(), t = new V3();
+    // points along the main line from u0 to u1 (yard u: 0 is the middle), offset off(u) to the yard's side
+    const line = (u0, u1, off) => {
+      const n = Math.max(1, Math.round((u1 - u0) / STEP)), pts = [];
+      for (let i = 0; i <= n; i++) {
+        const u = u0 + (i / n) * (u1 - u0);
+        main.pointAt(H + u, p); main.tangentAt(H + u, t);
+        const lat = new V3(t.z, 0, -t.x).normalize().multiplyScalar(dp.side); // same as the yard's +v
+        pts.push(p.clone().addScaledVector(lat, off(u)));
+      }
+      return pts;
+    };
+    const A = new Edge(node, line(-H, dp.fanU, (u) => dp.approachOffset(u)));
+    A.spans = []; A.yard = dp;
+    const fan = this.makeNode(A.curve.points[A.curve.points.length - 1].clone(), 0, 0, 0, 0, 0);
+    A.to = fan; fan.inEdge = A;
+    dp.loop = A;
+    this.register(node, A);
+    fan.fan = { pick: null };
+    dp.roads = {};
+    dp.roadNames.forEach((name, k) => {
+      const R = new Edge(fan, line(dp.fanU, H, (u) => dp.roadOffset(k, u)));
+      // (where it's merged into another road, that one's track carries on for both; and at the start,
+      // where it's still on top of the wash road, no sleepers of its own)
+      R.spans = []; R.yard = dp; R.road = name; R.drawToU = dp.mergeU(k); R.level = k; R.sleepersFrom = k ? 12 : 0.4;
+      R.to = main.to; // every way ends at the same node
+      this.register(fan, R);
+      fan.fan[name] = R;
+      dp.roads[name] = R;
+    });
+    dp.fan = fan.fan;
     node.isJunction = true;
     const right = rightOf(main.tangentAt(0, new V3()));
-    const loopIsRight = e.pointAt(120, new V3()).sub(main.pointAt(120, new V3())).dot(right) > 0;
-    node.left = loopIsRight ? main : e; node.right = loopIsRight ? e : main;
+    const loopIsRight = A.pointAt(60, new V3()).sub(main.pointAt(60, new V3())).dot(right) > 0;
+    node.left = loopIsRight ? main : A; node.right = loopIsRight ? A : main;
     node.defaultSide = loopIsRight ? 'left' : 'right';
     node.washSide = loopIsRight ? 'right' : 'left';
     if (node.inEdge) this.buildSign(node);
-    return e;
+    return A;
   }
 
   generateOuts(node) {
@@ -320,7 +340,7 @@ export class TrackNetwork {
     // now and then a train depot (not up in the mountains, and away from stations), and a lot more often
     // when the train is getting filthy and could do with a trip through the wash
     const w = biomeWeights(node.pos.x, node.pos.z).w;
-    const urge = Math.min(1, Math.max(0, (this.dirt - 0.4) / 0.4)); // 0 below 40% dirty, 1 from 80%
+    const urge = this.depotSoon ? 1 : Math.min(1, Math.max(0, (this.dirt - 0.4) / 0.4)); // 0 below 40% dirty, 1 from 80%
     const depotOk = clear && !afterDepot && (node.sinceDepot ?? 3) >= Math.round(7 - 4 * urge) && node.sinceStation >= 1 &&
       node.sinceJunction >= 2 && // its turn-off is a junction too, so not right after another one
       (w.mountain ?? 0) < 0.25; // (by the sea, DepotManager puts the yard on the land side)
@@ -429,6 +449,7 @@ export class TrackNetwork {
   dropYardLoop(loop) {
     const node = loop.from;
     if (!this.edges.has(loop)) return;
+    for (const r of [...loop.to.outs]) this.removeEdge(r); // (the three roads)
     this.removeEdge(loop);
     this.unJunction(node);
   }
@@ -484,19 +505,28 @@ export class TrackNetwork {
 
   // ---------- meshes ----------
   buildEdgeMeshes(e) {
-    const samples = [];
+    let samples = [];
     const n = Math.ceil(e.length);
     for (let i = 0; i <= n; i++) {
       const d = (i / n) * e.length;
       const t = e.tangentAt(d, new V3());
       samples.push({ d, p: e.pointAt(d, new V3()), r: rightOf(t) });
     }
+    // a depot road is only drawn up to where it merges into another road (which carries on for both)
+    let drawLen = e.length;
+    if (e.drawToU != null) {
+      const k = samples.findIndex((s) => e.yard.local(s.p.x, s.p.z).u > e.drawToU);
+      if (k > 0) { samples = samples.slice(0, k + 1); drawLen = samples[k].d; }
+    }
     const ballast = [[-2.7, -0.9], [-1.7, 0.03], [1.7, 0.03], [2.7, -0.9]];
     const rail = (o) => [[o - 0.07, 0.12], [o - 0.07, RAIL_TOP], [o + 0.07, RAIL_TOP], [o + 0.07, 0.12]];
     // (a drawbridge's lifting middle carries its own track)
     const draw = e.crossing?.draw, g0 = draw ? e.length / 2 - draw.Zl : Infinity, g1 = draw ? e.length / 2 + draw.Zl : Infinity;
     const runs = draw ? [samples.filter((s) => s.d <= g0), samples.filter((s) => s.d >= g1)] : [samples];
-    for (const [prof, mat, us] of [[ballast, this.ballastMat, 0.4], [rail(-0.75), this.railMat, 1], [rail(0.75), this.railMat, 1]]) {
+    // (depot roads branching off another one are drawn just under it where they overlap)
+    if (e.level && !this.ballastL) this.ballastL = [1, 2].map((k) => { const b = this.ballastMat.clone(); b.polygonOffset = true; b.polygonOffsetFactor = b.polygonOffsetUnits = k; return b; });
+    const ballastMat = e.level ? this.ballastL[e.level - 1] : this.ballastMat;
+    for (const [prof, mat, us] of [[ballast, ballastMat, 0.4], [rail(-0.75), this.railMat, 1], [rail(0.75), this.railMat, 1]]) {
       for (const run of runs) {
         const m = new THREE.Mesh(sweep(run, prof, us), mat);
         m.receiveShadow = true;
@@ -504,7 +534,7 @@ export class TrackNetwork {
       }
     }
     const ds = [];
-    for (let d = 0.4; d <= e.length; d += 0.75) if (d < g0 || d > g1) ds.push(d);
+    for (let d = e.sleepersFrom ?? 0.4; d <= drawLen; d += 0.75) if (d < g0 || d > g1) ds.push(d);
     const count = ds.length;
     const inst = new THREE.InstancedMesh(this.sleeperGeo, this.sleeperMat, count);
     const dummy = new THREE.Object3D(), p = new V3(), t = new V3();

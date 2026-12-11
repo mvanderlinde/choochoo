@@ -82,6 +82,16 @@
     #hint { font-size: 24px; top: 64px; }
     body.touch #cam, body.touch #map { top: calc(max(var(--gap), env(safe-area-inset-top)) + 46px); }
   }
+  /* what to do at a depot: ⬅ ➡ (or tap) to pick, ⬆ to go */
+  #depotMenu { position: fixed; z-index: 6; left: 50%; top: 58%; transform: translate(-50%, -50%) scale(.9); display: flex; gap: clamp(8px, 2vmin, 18px);
+    opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; }
+  #depotMenu.on { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%); }
+  #depotMenu button { font: 800 clamp(17px, 4.2vmin, 32px) system-ui, -apple-system, sans-serif; color: #1d3e7a; white-space: nowrap;
+    background: rgba(255,255,255,.88); border: clamp(3px, .6vmin, 5px) solid rgba(255,255,255,.9); border-radius: 999px;
+    padding: clamp(8px, 1.8vmin, 16px) clamp(14px, 3vmin, 28px); box-shadow: 0 6px 0 rgba(0,0,0,.2); cursor: pointer; touch-action: none;
+    transition: transform .15s, background .15s; }
+  #depotMenu button.sel { background: #ffd23f; border-color: #fff; transform: translateY(-4px); box-shadow: 0 10px 0 rgba(0,0,0,.2), 0 0 0 4px rgba(255,210,63,.55); }
+  @media (orientation: portrait) { #depotMenu { flex-direction: column; align-items: center; } }
   /* upright phones are narrow, so the hint goes below the 🗺️ 🎥 buttons rather than between them */
   @media (orientation: portrait) and (max-width: 560px) { body.touch #hint { top: calc(max(var(--gap), env(safe-area-inset-top)) + 46px + 15vmin); } }
   #help { position: fixed; right: 12px; bottom: 10px; font-size: 13px; color: rgba(0,0,0,.55); pointer-events: none; }
@@ -98,6 +108,7 @@
 <div id="pax"></div>
 <div id="weather"></div>
 <div id="hint">Press ⬆️ to go!</div>
+<div id="depotMenu"></div>
 <div id="arrows"><div class="arrow" id="aL" data-key="ArrowLeft">⬅</div><div class="arrow" id="aR" data-key="ArrowRight">➡</div></div>
 <div class="pad" id="slow" data-key="ArrowDown">⬇</div>
 <div class="pad" id="go" data-key="ArrowUp">⬆</div>
