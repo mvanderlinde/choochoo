@@ -44,6 +44,8 @@ You can drive into a depot too. Just before the yard the line splits, and if you
 
 Depots are rare while the train is clean, but once it's really dirty they turn up much more often, about every kilometre and a half.
 
+The quarry (⛏️) is a small biome, a patch about 900 m across. The line drops down into big open pits of dusty sand and gravel. Their walls are cut in great steps, banded with different rock, and there are heaps of sand and gravel and piles of boulders everywhere. Out on the pit floors are work sites. Big yellow and orange dump trucks drive round a haul road to an excavator, which scoops three bucketfuls of rock into each one. Then they reverse ("beep... beep...") into a bay, with a construction worker waving them back, and tip the rocks out in a cloud of dust. Some tip into a crusher, whose conveyor carries the gravel up onto a great heap; others tip onto a heap that a bulldozer pushes up. Each site has a site office and a floodlight, and construction workers in hard hats and hi-vis vests potter about and wave at the train. There's always a station in the middle of the quarry, with site cabins, heaps and a parked dump truck round it instead of a town. The people waiting there are construction workers.
+
 Day turns to night about every six minutes. At dusk the sky glows orange, then the stars and moon come out. The engine's headlamp, the coach windows and the red tail lamp switch on, along with car and bus headlights, platform lamps and town windows. They all switch off again at dawn. The engine's headlamp also comes on inside tunnels.
 
 Roads cross the track at level crossings, with cars, trucks and buses driving on them. The crossing lights and arms only come on when you press SPACE (the same button as the horn). If you don't, the traffic keeps crossing, and any car the train hits gets squashed flat. Once the train has passed it pops back up with a boing and drives off.
@@ -54,7 +56,8 @@ cd train-game
 python3 -m http.server 8765
 ```
 Then open http://localhost:8765 and click (or press any key) to start. Sound needs that first click.
-Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?depot=1` to get a depot straight away (and lots more after it), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to start in a particular biome (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain` or `ocean`).
+The ride always starts in a depot, with the train asleep in its sleeping shed. Click to start and the shutters roll up ("Good morning!"), then press ⬆️ to drive out. The depot is in gentle country (meadow, autumn, winter or Christmas), and the first biome along the line is a random one, or the one you pick with `?biome=`.
+Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?depot=1` to get a depot straight away (and lots more after it), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to pick the first biome you drive into (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain`, `ocean` or `quarry`).
 
 ## Controls
 | Key | Action |
@@ -88,6 +91,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/roads.js`: roads, level crossings (lights and arms), and the cars, trucks and buses, including squashing
 - `src/stations.js`: stations, platforms, towns, station names for each biome and little people, plus the passenger boarding logic
 - `src/northpole.js`: the North Pole decorations for stations in the Christmas biome
+- `src/quarry.js`: the quarry biome's work sites (dump trucks, excavator, bulldozer, crusher and conveyor, construction workers), built near the train and taken away behind it, and the quarry station's cabins and heaps (the pits themselves are shaped in `heights.js`, and the sites' places picked in `biomes.js`)
 - `src/skitown.js`: the chairlift and skiers for ski villages in the mountains (the chalets are built by `terrain.js`)
 - `src/train.js`: moves the cars along the track, handles junction choice, passengers, steam puffs
 - `src/models.js`: steam locomotive, tender and coaches built from Three.js shapes

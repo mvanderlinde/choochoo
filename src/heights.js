@@ -1,5 +1,5 @@
 import { WATER_Y, perlin, smooth, mix, fbm, mulberry32 } from './noise.js';
-import { biomeWeights, coastDistance, setBiomeSeed, mountainCentreDistance } from './biomes.js';
+import { biomeWeights, coastDistance, setBiomeSeed, mountainCentreDistance, quarrySites } from './biomes.js';
 
 // The infinite height field the world is generated from, built from the biome regions.
 export { WATER_Y, perlin, smooth, mix, fbm, mulberry32 };
@@ -14,6 +14,7 @@ const MASSIF = 300;
 export const massifUp = (x, z) => smooth(1600, 250, mountainCentreDistance(x, z));
 const gentle = (x, z) => 10 + fbm(x / 700 + 0.13, z / 700 + 0.29, 2, 13.7) * 10;
 const TRACK_BASE = {
+  quarry: (x, z) => Math.max(8, gentle(x, z) - 6), // (the line drops a little, down into the pits)
   meadow: gentle, autumn: gentle, winter: gentle, christmas: gentle,
   rainforest: (x, z) => 13 + fbm(x / 700 + 0.13, z / 700 + 0.29, 2, 13.7) * 14,
   swamp: () => 4.6,
@@ -75,6 +76,23 @@ const LAND = {
     if (u > 0) return WATER_Y + 1 + smooth(0, 160, u) * 7 + fbm(x / 90, z / 90, 2, 62.7) * 1.5 * smooth(0, 60, u);
     return WATER_Y + 1 - smooth(0, 25, s) * 3 - smooth(0, 220, s) * 11;
   },
+};
+
+// Quarries: open pits, their floors level with the line, ringed by walls cut in big steps up to the
+// land around, with level pads on the floors for the work sites.
+const BENCH = 7;
+function quarryLand(b, x, z) {
+  const n = fbm(x / 240 + 0.7, z / 240 + 0.2, 3, 81.3);
+  const up = 35 * smooth(-0.08, 0.28, n), L = up / BENCH, i = Math.floor(L);
+  return b + BENCH * (i + smooth(0.86, 1, L - i)) + fbm(x / 40, z / 40, 2, 82.1) * 0.4;
+}
+LAND.quarry = (b, x, z) => {
+  let h = quarryLand(b, x, z);
+  for (const s of quarrySites(x, z)) {
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d < s.r + 30) h = mix(s.y ??= trackBaseHeight(s.x, s.z), h, smooth(s.r, s.r + 30, d));
+  }
+  return h;
 };
 
 // Big features that reshape the land around them (the rivers and highways under the grand bridges,

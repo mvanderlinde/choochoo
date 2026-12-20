@@ -161,6 +161,10 @@ export function floraGeos() {
     willow: willow(), deadTree: deadTree(), reeds: reeds(), lilypad: lilypad(false), lilyFlower: lilypad(true),
     jungleTree: jungleTree(), palm: palm(), fern: fern(false), fernFlowers: fern(true),
     boat: boat(), lighthouse: lighthouse(),
+    // quarry heaps
+    sandPile: merge([cone(4, 3, 1.5, 0xd8bd84, 10), cone(2.2, 1.6, 2.9, 0xe0c690, 10)]),
+    gravelPile: merge([cone(4.5, 3.4, 1.7, 0x9a948c, 9), blob(0.5, 3.4, 0.4, 1.5, 0x8a837a, 0), blob(0.4, -3.1, 0.3, -2, 0x8a837a, 0)]),
+    boulders: merge([blob(1.4, 0, 0.8, 0, 0x8f877c, 0), blob(1.0, 1.7, 0.5, 0.6, 0xa39a8e, 0), blob(0.8, -1.2, 0.4, 1.3, 0x7f776d, 0), blob(0.7, 0.4, 0.3, -1.6, 0x9a9184, 0)]),
   };
   return G;
 }
@@ -174,6 +178,7 @@ export const KIND = {
   lilypad: { s: [0.6, 1.3], water: true }, lilyFlower: { s: [0.7, 1.2], water: true },
   jungleTree: { s: [0.8, 1.5] }, palm: { s: [0.8, 1.3] }, fern: { s: [0.7, 1.4] }, fernFlowers: { s: [0.7, 1.3] },
   boat: { s: [0.9, 1.2], water: true, far: true },
+  sandPile: { s: [0.8, 2.2] }, gravelPile: { s: [0.8, 2.4] }, boulders: { s: [0.6, 1.4] },
 };
 
 function pickW(r, list) {
@@ -199,6 +204,8 @@ export const FLORA = {
   },
   rainforest: { density: 2.4, pick: (r, h) => h > LAND && pickW(r, [['jungleTree', 0.5], ['palm', 0.18], ['fern', 0.22], ['fernFlowers', 0.1]]) },
   mountain: { density: 0.7, pick: (r, h) => h > LAND && (r() < 0.85 ? 'pine' : 'round') },
+  // sand and gravel heaps, broken rock, and the odd scrubby tree
+  quarry: { density: 0.45, pick: (r, h) => h > LAND && pickW(r, [['gravelPile', 0.32], ['sandPile', 0.28], ['boulders', 0.3], ['round', 0.1]]) },
   ocean: {
     density: 0.5,
     pick: (r, h) => {

@@ -4,6 +4,7 @@ import { buildNorthPole } from './northpole.js';
 import { planLift, buildSkiArea } from './skitown.js';
 import { textTexture, glowTexture } from './textures.js';
 import { nightGlow } from './daynight.js';
+import { QUARRY_NAMES, buildQuarryStation } from './quarry.js';
 
 const V3 = THREE.Vector3;
 // Station names to suit each biome (each world starts somewhere different in each list).
@@ -23,6 +24,7 @@ const NAMES = {
     'Sloth Hollow', 'Mango Falls', 'Vine Valley', 'Butterfly Bay', 'Tree Frog Town'],
   mountain: ['Powder Peak', 'Chalet Village', 'Moose Mountain', 'Eagle Peak', 'Snowcap Summit', 'Fondue Falls',
     'Goat Ridge', 'Ski Lift Hill', 'Echo Canyon', 'Yodel Hill', 'Cloudtop', 'Marmot Meadow', 'Hot Chocolate Hill'],
+  quarry: QUARRY_NAMES,
   ocean: ['Pebble Beach', 'Blueberry Bay', 'Seashell Shore', 'Starfish Point', 'Lighthouse Cove', 'Sandcastle Bay',
     'Dolphin Docks', 'Crab Claw Cove', 'Seagull Harbour', 'Coral Bay', 'Bucket and Spade'],
 };
@@ -34,6 +36,11 @@ const armGeo = new THREE.BoxGeometry(0.12, 0.62, 0.14).translate(0, -0.31, 0);
 const bodyGeo = new THREE.CapsuleGeometry(0.27, 0.4, 4, 10);
 const headGeo = new THREE.SphereGeometry(0.22, 14, 10);
 const hatGeo = new THREE.CylinderGeometry(0.2, 0.25, 0.16, 12);
+// construction workers: hard hats and hi-vis vests with a shiny stripe
+const hardHatGeo = new THREE.SphereGeometry(0.25, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+const brimGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.04, 16);
+const stripeGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.1, 14);
+const HIVIS = [0xff7b00, 0xc8f01e, 0xff9500], HARDHATS = [0xffd400, 0xffffff, 0xff8c00];
 const matCache = new Map();
 const mat = (c) => {
   if (!matCache.has(c)) matCache.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
@@ -44,18 +51,22 @@ const PANTS = [0x264653, 0x3d405b, 0x5c4033, 0x1d3557];
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 const pick = (a, r) => a[Math.floor(r() * a.length)];
 
-class Person {
+export class Person {
   constructor(scene, pos, rand, emoji) {
     this.scene = scene;
     this.emoji = emoji ?? pick(EMOJI, rand);
     const g = this.group = new THREE.Group();
     const part = (geo, m, x, y, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, 0); o.castShadow = true; parent.add(o); return o; };
-    const pants = mat(pick(PANTS, rand)), shirt = mat(pick(SHIRTS, rand)), skin = mat(pick(SKIN, rand));
+    const worker = this.emoji.startsWith('👷');
+    const pants = mat(pick(PANTS, rand)), shirt = mat(pick(worker ? HIVIS : SHIRTS, rand)), skin = mat(pick(SKIN, rand));
     this.legs = [0.1, -0.1].map((x) => { const p = new THREE.Group(); p.position.set(x, 0.85, 0); g.add(p); part(legGeo, pants, 0, 0, p); return p; });
     part(bodyGeo, shirt, 0, 1.25);
     this.arms = [0.36, -0.36].map((x) => { const p = new THREE.Group(); p.position.set(x, 1.6, 0); g.add(p); part(armGeo, shirt, 0, 0, p); return p; });
     part(headGeo, skin, 0, 1.92);
-    if (rand() < 0.4) part(hatGeo, mat(pick(SHIRTS, rand)), 0, 2.12);
+    if (worker) {
+      const hat = mat(pick(HARDHATS, rand));
+      part(hardHatGeo, hat, 0, 2.0); part(brimGeo, hat, 0, 2.02); part(stripeGeo, mat(0xe8e8e8), 0, 1.38);
+    } else if (rand() < 0.4) part(hatGeo, mat(pick(SHIRTS, rand)), 0, 2.12);
     g.scale.setScalar(0.85);
     g.position.copy(pos);
     scene.add(g);
@@ -130,13 +141,14 @@ class Station {
     if (biome === 'christmas') { this.decor = buildNorthPole(this, rand); scene.add(this.decor); } // it's the North Pole!
     if (biome === 'mountain') this.lift = planLift(this); // a ski village, with a chairlift up the mountain
     this.buildSpots();
+    if (biome === 'quarry') { this.decor = buildQuarryStation(this, rand); scene.add(this.decor); } // site cabins and heaps, not houses
 
     this.waiting = [];
     const n = empty ? 0 : 3 + Math.floor(rand() * 4);
     for (let i = 0; i < n; i++) {
       const p = this.platform.clone().addScaledVector(this.t, (rand() - 0.5) * 30).addScaledVector(this.s, rand() * 0.8 - 0.2);
       p.y = this.platformTop;
-      const person = new Person(scene, p, rand);
+      const person = new Person(scene, p, rand, biome === 'quarry' ? (rand() < 0.3 ? '👷‍♀️' : '👷') : undefined); // (off to work at the quarry)
       person.facing = Math.atan2(-this.s.x, -this.s.z);
       this.people.push(person);
       this.waiting.push(person);
@@ -186,6 +198,7 @@ class Station {
   buildSpots() {
     const r = this.rand;
     this.spots = [];
+    if (this.biome === 'quarry') return; // (no houses in a quarry)
     const yaw = Math.atan2(this.t.x, this.t.z);
     for (let u = -102; u <= 102; u += 17) for (let v = -102; v <= 102; v += 17) {
       if (Math.abs(v) < 24 || (Math.abs(v) < 30 && Math.abs(u) < 12)) continue;
@@ -316,7 +329,7 @@ export class StationManager {
     let biome = 'meadow';
     for (const b in w) if (w[b] > (w[biome] ?? 0)) biome = b;
     const list = NAMES[biome], name = list[this.nameNext[biome]++ % list.length];
-    const st = new Station(this.scene, edge, name, 1000 + this.count * 7919, this.count === 0, biome);
+    const st = new Station(this.scene, edge, name, 1000 + this.count * 7919, false, biome);
     this.count++;
     edge.station = st;
     this.list.add(st);
