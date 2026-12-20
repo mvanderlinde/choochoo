@@ -1,7 +1,7 @@
 // The start screen (Play and Settings) and the grown-ups' settings dialog, with its PIN keypad.
-import { settings, save, QUALITY_LEVELS, STIM_LEVELS } from './settings.js';
+import { settings, save, QUALITY_LEVELS, STIM_LEVELS, FUEL_MIN, FUEL_MAX } from './settings.js';
 
-const LABEL = { low: 'Low', medium: 'Medium', high: 'High', normal: 'Normal', less: 'Less', least: 'Least' };
+const LABEL = { off: 'Off', on: 'On', low: 'Low', medium: 'Medium', high: 'High', normal: 'Normal', less: 'Less', least: 'Least' };
 const QUALITY_NOTE = {
   low: 'Smoothest on older tablets and phones: no shadows, fewer trees.',
   medium: 'A balance: softer shadows and a few less trees.',
@@ -54,7 +54,10 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
   // all keys go to the dialog while it's open (none reach the game)
   function keys(fn) {
     if (keyHandler) removeEventListener('keydown', keyHandler, true);
-    keyHandler = (e) => { e.stopPropagation(); if (!e.metaKey && !e.ctrlKey) fn(e); };
+    keyHandler = (e) => {
+      if (e.target.tagName === 'INPUT') return; // (the fuel slider takes its own arrow keys)
+      e.stopPropagation(); if (!e.metaKey && !e.ctrlKey) fn(e);
+    };
     addEventListener('keydown', keyHandler, true);
   }
 
@@ -129,6 +132,24 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
     panel.append(el('h3', '', 'Stimulation level'));
     panel.append(choice(STIM_LEVELS, settings.stim, (lv) => { settings.stim = lv; save(); mainPanel(); }));
     panel.append(el('p', 'note', STIM_NOTE[settings.stim]));
+
+    panel.append(el('h3', '', 'Fuel'));
+    panel.append(choice(['off', 'on'], settings.fuel ? 'on' : 'off', (v) => { settings.fuel = v === 'on'; save(); mainPanel(); }));
+    if (settings.fuel) {
+      panel.append(el('p', 'note', 'A fuel gauge runs down while you play. When it\'s empty, the ride ends at the next station or depot.'));
+      const label = el('h3', '', '');
+      const slider = el('input', 'slider');
+      Object.assign(slider, { type: 'range', min: FUEL_MIN, max: FUEL_MAX, step: 1, value: settings.fuelMinutes });
+      slider.setAttribute('aria-label', 'Fuel limit in minutes');
+      const showLimit = () => { label.textContent = `Fuel limit: ${slider.value} minutes`; };
+      showLimit();
+      slider.addEventListener('input', () => { settings.fuelMinutes = Number(slider.value); save(); showLimit(); });
+      const ends = el('div', 'sliderEnds');
+      ends.append(el('span', '', `${FUEL_MIN} min`), el('span', '', `${FUEL_MAX} min`));
+      panel.append(label, slider, ends);
+    } else {
+      panel.append(el('p', 'note', 'Play for as long as you like.'));
+    }
 
     panel.append(el('h3', '', 'Settings PIN'));
     const pinRow = el('div', 'pinRow');

@@ -16,7 +16,7 @@ import { setStartBiome } from './biomes.js';
 import { spanAt } from './structures.js';
 import { Minimap } from './minimap.js';
 import { CrossingManager, STYLES } from './crossings.js';
-import { quality, stim } from './settings.js';
+import { quality, stim, settings } from './settings.js';
 import { startMenu } from './menu.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
@@ -111,7 +111,7 @@ const dayNight = new DayNight(scene, hourParam !== null ? Number(hourParam) % 24
 // the trucks, diggers and workers busy in the quarries near the train
 const quarries = new QuarryWorks(scene, { net, roads, depots, crossings: grandCrossings, stations, terrain, Person });
 const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots, grandCrossings);
-window.game = { quarries, train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings, farLand }; // handy for debugging in the console
+window.game = { get fuel() { return fuel; }, quarries, train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings, farLand }; // handy for debugging in the console
 
 // ---------- input ----------
 const held = new Set();
@@ -151,6 +151,7 @@ function applyStim() {
   weather.calm = calm.weather;
   roads.steady = !calm.flashing;
   mash = calm.mash;
+  applyFuel();
   renderer.domElement.style.filter = calm.saturation < 1 ? `saturate(${calm.saturation}) contrast(0.95)` : ''; // muted colours
 }
 // Escape pauses: the world stops, the sound goes quiet and the Play and Settings buttons come back
@@ -190,6 +191,7 @@ const CAM_MODES = 4;
 // what each key (or touch button, which pretends to be a key) does when pressed
 let mash = true; // bells for key-mashing and taps on the world (not at the calmer stimulation levels)
 function press(key) {
+  if (fuel.ending) return; // (the ride's over)
   if (!started || paused) { if (key === 'Enter' || key === ' ' || key === 'ArrowUp' || key === 'Escape') start(); return; } // on the start (or pause) screen
   if (key === 'Escape') { pause(); return; }
   switch (key) {
@@ -300,12 +302,13 @@ function stationAhead() {
 const STOP_OFFSET = 38.5; // head of train sits this far past the platform middle
 let assisting = null;
 function stopAssist(next, throttle) {
+  if (next && fuel.out && next.dist + STOP_OFFSET > -15) throttle = Math.min(throttle, 0); // out of fuel: it stops at the next station by itself
   if (!next || throttle > 0) { assisting = null; return throttle; }
   const remaining = next.dist + STOP_OFFSET;
   if (remaining < -15) { assisting = null; return throttle; } // went past it
   if (assisting !== next.st) {
     const slowNear = train.speed < 5 && !(train.speed < 0.05 && remaining > 50);
-    if (throttle < 0 || slowNear) assisting = next.st; else return throttle;
+    if (throttle < 0 || slowNear || fuel.out) assisting = next.st; else return throttle;
   }
   train.speed = remaining > 0.3 ? Math.min(Math.max(train.speed, 2.5), Math.sqrt(2 * 3 * remaining)) : 0;
   return 0;
@@ -318,13 +321,14 @@ function updateStations(next, crossing) {
   // stopped next to a platform? let people on and off
   if (started && !activeStop && train.speed < 0.05) {
     for (const st of stations.list) {
-      if (st.startStop(train, stopHooks)) { activeStop = st; sound.chime(); sound.say(`Welcome to ${st.name}!`); break; }
+      if (st.startStop(train, stopHooks)) { activeStop = st; sound.chime(); sound.say(`Welcome to ${st.name}!`); if (fuel.out) endRide(); break; }
     }
   }
 
   // Only a few short hints, for grown-ups helping out: how to start, and the two things you can do.
   if (train.speed > 0.5) everMoved = true;
-  if (!started) setHint('');
+  if (!started || fuel.ending) setHint('');
+  else if (fuel.out && !activeStop) setHint('⛽ Out of Fuel');
   else if (activeStop) setHint(`🚉 ${activeStop.name}`); // the station's name while people get on and off
   else if (drawNow && drawNow.dist > -3 && drawNow.dist < 300 && grandCrossings.drawClosed(drawNow.cr)) setHint('⛵🌉');
   else if (drawNow && drawNow.cr.draw.state === 'done' && train.speed < 0.05 && drawNow.dist > -3 && drawNow.dist < 5) setHint(touch ? 'Tap ⬆️ to go!' : 'Press ⬆️ to go!');
@@ -354,6 +358,7 @@ let menu = null; // { dp, options, sel } while the choice is on screen
 let paintNo = 0;  // which paint scheme the train's wearing (depot.js PAINTS)
 
 function openMenu(dp) {
+  if (fuel.out) return endRide(); // (no fuel left: the ride ends here)
   if (menu) return;
   const options = ['wash', 'paint', 'sleep'];
   menu = { dp, options, sel: 0 };
@@ -613,15 +618,53 @@ function updateCamera(dt, snap) {
   camera.lookAt(camLook);
 }
 
+// ---------- fuel ----------
+// With Fuel on in Settings, a gauge runs down over the fuel limit's minutes of play. Once it's empty
+// the train carries on at full speed to the next station or depot, stops there by itself, and the ride ends.
+const fuelEl = document.getElementById('fuel'), fuelFill = fuelEl.querySelector('.fill');
+const thanksEl = document.getElementById('thanks');
+const fuel = { used: 0, out: false, ending: false, on: false };
+// (on Play and after a pause: a full tank whenever Fuel's just been turned on)
+function applyFuel() {
+  if (settings.fuel && !fuel.on) { fuel.used = 0; fuel.out = false; }
+  fuel.on = settings.fuel;
+  if (!fuel.on) fuel.out = false;
+  fuelEl.classList.toggle('on', fuel.on);
+}
+function updateFuel(dt) {
+  if (!fuel.on || !started || fuel.ending) return;
+  fuel.used += dt;
+  const left = Math.max(0, 1 - fuel.used / (settings.fuelMinutes * 60));
+  fuelFill.style.width = `${left * 100}%`;
+  fuelEl.classList.toggle('low', left > 0 && left < 0.25);
+  fuelEl.classList.toggle('empty', left <= 0);
+  if (left <= 0) fuel.out = true;
+  if (fuel.out && (activeStop || menu)) endRide(); // (already at a station or a depot)
+}
+// The end: a moment to hear the welcome, then a fade to "Thanks for playing!" and everything stops.
+function endRide() {
+  if (fuel.ending) return;
+  fuel.ending = true;
+  closeMenu(); held.clear();
+  setTimeout(() => {
+    thanksEl.classList.add('on');
+    const ctx = sound.ctx;
+    if (ctx) sound.master.gain.setTargetAtTime(0, ctx.currentTime, 0.6);
+    setTimeout(() => { ended = true; sound.ctx?.suspend?.(); }, 2600);
+  }, 2500);
+}
+let ended = false;
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, yard = null;
 updateCamera(0, true);
 
 renderer.setAnimationLoop(() => {
-  if (paused) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
+  if (paused || ended) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
+  updateFuel(dt);
   const next = stationAhead();
   let throttle = !started ? 0 : held.has('ArrowUp') ? 1 : held.has('ArrowDown') ? -1 : 0;
   throttle = stopAssist(next, throttle);
