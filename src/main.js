@@ -16,12 +16,14 @@ import { setStartBiome } from './biomes.js';
 import { spanAt } from './structures.js';
 import { Minimap } from './minimap.js';
 import { CrossingManager, STYLES } from './crossings.js';
+import { quality, stim } from './settings.js';
+import { startMenu } from './menu.js';
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = quality.shadows > 0;
+renderer.shadowMap.type = quality.shadows >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
@@ -34,15 +36,17 @@ const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 40
 const hemi = new THREE.HemisphereLight(0xdff1ff, 0x5a7a3a, 1.2);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff3dd, 2.6);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.castShadow = quality.shadows > 0;
+sun.shadow.mapSize.set(quality.shadows || 512, quality.shadows || 512);
 Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 500 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 
 // ---------- build the world ----------
-const seed = Number(new URLSearchParams(location.search).get("seed")) || Math.floor(Math.random() * 1e9); // new world every visit (or ?seed=123)
+// new world every visit (or ?seed=123); changing the quality reloads into the same world
+const keptSeed = (() => { try { const s = sessionStorage.getItem('choochoo.seed'); sessionStorage.removeItem('choochoo.seed'); return s; } catch { return null; } })();
+const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(keptSeed) || Math.floor(Math.random() * 1e9);
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
 const net = new TrackNetwork(scene, seed);
@@ -119,15 +123,19 @@ function useTouch() {
   if (touch) return;
   touch = true;
   document.body.classList.add('touch');
-  startEl.innerHTML = '🚂 Choo Choo!<small>Tap to play</small>';
 }
-startEl.innerHTML = '🚂 Choo Choo!<small>Click or press any key to play</small>';
+// the start screen: ▶ Play and ⚙️ Settings (the only way into the settings: there's no button for them in the game)
+const menu0 = startMenu(startEl, {
+  onPlay: () => start(),
+  inGame: () => started,
+  onQualityChange: () => { try { sessionStorage.setItem('choochoo.seed', seed); } catch { /* new world then */ } location.reload(); },
+});
 if (new URLSearchParams(location.search).has('touch') || matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches) useTouch();
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') useTouch(); sound.ctx?.resume?.(); }, true);
 // no zooming at all: iOS Safari ignores user-scalable=no, so stop pinches and double-tap zoom here
 // (the buttons use pointer events, which still arrive)
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(g, (e) => e.preventDefault(), { passive: false });
-addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+addEventListener('touchmove', (e) => { if (!e.target.closest?.('#settings')) e.preventDefault(); }, { passive: false }); // (the settings can scroll on small screens)
 let lastTouchEnd = 0;
 addEventListener('touchend', (e) => {
   const now = performance.now();
@@ -135,25 +143,55 @@ addEventListener('touchend', (e) => {
   lastTouchEnd = now;
 }, { passive: false });
 addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+// the stimulation level, from Settings (on Play, and again after a pause in case it changed)
+function applyStim() {
+  const calm = stim();
+  sound.init(calm); sound.setCalm(calm);
+  train.topSpeed = calm.topSpeed;
+  weather.calm = calm.weather;
+  roads.steady = !calm.flashing;
+  mash = calm.mash;
+  renderer.domElement.style.filter = calm.saturation < 1 ? `saturate(${calm.saturation}) contrast(0.95)` : ''; // muted colours
+}
+// Escape pauses: the world stops, the sound goes quiet and the Play and Settings buttons come back
+let paused = false;
+function pause() {
+  if (!started || paused) return;
+  paused = true;
+  held.clear();
+  startEl.classList.remove('hidden');
+  sound.ctx?.suspend?.();
+  try { speechSynthesis.cancel(); } catch { /* no speech */ }
+}
 function start() {
+  if (menu0.open) return;
+  if (paused) {
+    paused = false;
+    applyStim();
+    startEl.classList.add('hidden');
+    sound.ctx?.resume?.();
+    clock.getDelta(); // (no jump for the time spent paused)
+    return;
+  }
   if (started) return;
   started = true;
-  sound.init();
+  applyStim();
   startEl.classList.add('hidden');
   // the shutters roll up ("Good morning!" once they're up: see depotAssist)
   const v = startDp?.visit;
   if (v?.sleep === 'waiting') { v.sleep = 'opening'; startDp.shutTarget = 0; }
-  else { sound.say('All aboard!'); setTimeout(() => sound.horn(), 1100); }
+  else { sound.say('All aboard!'); setTimeout(() => sound.horn(true), 1100); }
 }
-startEl.addEventListener('click', start);
 // added to the home screen, the game still opens with no connection (see sw.js)
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 let camMode = 0;
 const CAM_MODES = 4;
 // what each key (or touch button, which pretends to be a key) does when pressed
+let mash = true; // bells for key-mashing and taps on the world (not at the calmer stimulation levels)
 function press(key) {
-  start();
+  if (!started || paused) { if (key === 'Enter' || key === ' ' || key === 'ArrowUp' || key === 'Escape') start(); return; } // on the start (or pause) screen
+  if (key === 'Escape') { pause(); return; }
   switch (key) {
     case ' ': // the one action button: toot, and turn on the lights at any crossing coming up
       sound.horn();
@@ -176,7 +214,7 @@ function press(key) {
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen?.();
       break;
-    default: if (key.length === 1) sound.ding(); // toddler key-mashing = bell
+    default: if (key.length === 1 && mash) sound.ding(); // toddler key-mashing = bell
   }
 }
 addEventListener('keydown', (e) => {
@@ -207,7 +245,7 @@ for (const el of document.querySelectorAll('[data-key]')) {
   el.addEventListener('contextmenu', (e) => e.preventDefault()); // long press would open a menu
 }
 // tapping anywhere else on the world rings the bell, like mashing the letter keys
-renderer.domElement.addEventListener('pointerdown', (e) => { if (started && e.pointerType === 'touch') sound.ding(); });
+renderer.domElement.addEventListener('pointerdown', (e) => { if (started && mash && e.pointerType === 'touch') sound.ding(); });
 addEventListener('contextmenu', (e) => { if (touch) e.preventDefault(); });
 addEventListener('keyup', (e) => held.delete(e.key));
 addEventListener('blur', () => held.clear());
@@ -215,7 +253,9 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  redraw = true; // (resizing clears the canvas, even while paused)
 });
+let redraw = false;
 
 // ---------- HUD ----------
 const arrowsEl = document.getElementById('arrows');
@@ -240,7 +280,7 @@ const stopHooks = {
   done: () => {
     activeStop = null;
     sound.say('All aboard!');
-    setTimeout(() => sound.horn(), 1300);
+    setTimeout(() => sound.horn(true), 1300);
   },
 };
 
@@ -392,7 +432,7 @@ function depotAssist(y, throttle, dt) {
     dayNight.hour = (dayNight.hour + h) % 24; v.hours -= h;
     if (v.hours <= 0) { v.sleep = 'opening'; dp.shutTarget = 0; }
   }
-  if (v.sleep === 'opening' && dp.shut <= 0) { v.sleep = 'awake'; sound.say('Good morning!'); setTimeout(() => sound.horn(), 1200); }
+  if (v.sleep === 'opening' && dp.shut <= 0) { v.sleep = 'awake'; sound.say('Good morning!'); setTimeout(() => sound.horn(true), 1200); }
   if (v.sleep !== 'awake') { train.speed = 0; return 0; }
   return throttle;
 }
@@ -579,6 +619,7 @@ let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, yard = null;
 updateCamera(0, true);
 
 renderer.setAnimationLoop(() => {
+  if (paused) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
   const next = stationAhead();

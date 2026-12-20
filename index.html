@@ -35,11 +35,51 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe6ff; font-family: system-ui, -apple-system, sans-serif; user-select: none;
     -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; overscroll-behavior: none; }
   canvas { display: block; }
-  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: rgba(40, 90, 160, .55); color: #fff; font-size: 72px; font-weight: 800; text-shadow: 0 4px 0 rgba(0,0,0,.25);
-    cursor: pointer; z-index: 10; text-align: center; }
-  #start small { font-size: 26px; font-weight: 600; margin-top: 18px; opacity: .9; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(20px, 5vmin, 48px);
+    background: rgba(40, 90, 160, .55); color: #fff; font-size: clamp(36px, 9vmin, 72px); font-weight: 800; text-shadow: 0 4px 0 rgba(0,0,0,.25);
+    z-index: 10; text-align: center; padding: 16px; box-sizing: border-box; }
   #start.hidden { display: none; }
+  .startBtns { display: flex; gap: clamp(16px, 4vmin, 40px); flex-wrap: wrap; justify-content: center; }
+  /* the big start-screen and dialog buttons */
+  button.big { font: 900 clamp(28px, 7vmin, 56px) system-ui, -apple-system, sans-serif; color: #fff; cursor: pointer; touch-action: none;
+    border: clamp(4px, .8vmin, 6px) solid rgba(255,255,255,.9); border-radius: 999px; padding: clamp(14px, 3vmin, 26px) clamp(30px, 7vmin, 64px);
+    box-shadow: 0 8px 0 rgba(0,0,0,.25); text-shadow: 0 3px 0 rgba(0,0,0,.2); transition: transform .1s, box-shadow .1s; min-width: min(70vw, 320px); }
+  button.big:active { transform: translateY(5px); box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+  button.big.play { background: #2fbf4a; }
+  button.big.gear { background: #3f7fd6; }
+  /* the settings dialog (grown-ups) */
+  #settings { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
+    background: rgba(20, 45, 90, .6); overflow-y: auto; touch-action: pan-y; }
+  #settings .panel { position: relative; background: #fff; color: #1d3e7a; border-radius: 28px; padding: clamp(18px, 4vmin, 32px); width: min(100%, 520px);
+    box-sizing: border-box; box-shadow: 0 12px 40px rgba(0,0,0,.3); margin: auto; text-align: left; }
+  #settings h2 { margin: 0 0 8px; font-size: clamp(26px, 5vmin, 36px); }
+  #settings h3 { margin: 20px 0 8px; font-size: 19px; }
+  #settings .note { margin: 8px 0 0; font-size: 15px; color: #4a5f86; font-weight: 500; }
+  #settings .x { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; border-radius: 50%; border: none; background: #e8eef8;
+    color: #1d3e7a; font: 800 22px system-ui, sans-serif; cursor: pointer; }
+  #settings .seg { display: flex; background: #e8eef8; border-radius: 999px; padding: 4px; }
+  #settings .seg button { flex: 1; border: none; background: none; border-radius: 999px; padding: 12px 6px; font: 700 17px system-ui, sans-serif;
+    color: #1d3e7a; cursor: pointer; }
+  #settings .seg button.sel { background: #2f7fe0; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+  #settings .pinRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #settings .pinRow .note { flex: 1 1 100%; margin: 0 0 4px; }
+  #settings button.small { border: 2px solid #2f7fe0; background: #fff; color: #2f7fe0; border-radius: 999px; padding: 10px 18px;
+    font: 700 16px system-ui, sans-serif; cursor: pointer; }
+  #settings button.done { display: block; margin: 26px auto 0; font-size: clamp(24px, 5vmin, 32px); min-width: 200px; padding: 12px 40px; }
+  #settings .pinPanel { text-align: center; width: min(100%, 380px); }
+  #settings .sub { margin: 0 0 14px; font-size: 17px; font-weight: 600; color: #4a5f86; }
+  #settings .sub.err { color: #d0392d; }
+  #settings .foot { margin: 14px 0 0; font-size: 13px; color: #7a8aa8; }
+  #settings .dots { display: flex; gap: 16px; justify-content: center; margin-bottom: 18px; }
+  #settings .dots span { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #2f7fe0; }
+  #settings .dots span.on { background: #2f7fe0; }
+  #settings .dots.shake { animation: shake .4s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+  #settings .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 300px; margin: 0 auto; }
+  #settings .keypad button { height: clamp(52px, 10vmin, 68px); border-radius: 18px; border: none; background: #e8eef8; color: #1d3e7a;
+    font: 800 clamp(22px, 4.5vmin, 30px) system-ui, sans-serif; cursor: pointer; touch-action: none; }
+  #settings .keypad button:active { background: #c9d8f0; }
+  #settings .keypad button.blank { visibility: hidden; }
   #arrows { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; gap: 48px; transition: opacity .4s; pointer-events: none; }
   .arrow { width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.35); display: flex; align-items: center; justify-content: center;
     font-size: 70px; font-weight: 900; color: rgba(255,255,255,.75); transition: all .2s; }
@@ -76,7 +116,6 @@
     bottom: calc(var(--bot) + var(--b) + clamp(44px, 12vmin, 96px) + var(--gap) * 3); } }
   /* phone-sized screens: smaller text so the game isn't hidden behind it */
   @media (max-width: 560px), (max-height: 560px) {
-    #start { font-size: 42px; } #start small { font-size: 18px; }
     #pax { font-size: 22px; border-radius: 12px; padding: 4px 10px; }
     #weather { font-size: 30px; }
     #hint { font-size: 24px; top: 64px; }
@@ -116,7 +155,7 @@
 <div class="pad" id="cam" data-key="c">🎥</div>
 <div class="pad" id="map" data-key="m">🗺️</div>
 <canvas id="minimap"></canvas>
-<div id="help">⬆ go · ⬇ slow · ⬅ ➡ pick track · space horn &amp; crossing lights · C camera · M map · F fullscreen</div>
+<div id="help">⬆ go · ⬇ slow · ⬅ ➡ pick track · space horn &amp; crossing lights · C camera · M map · F fullscreen · Esc pause</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

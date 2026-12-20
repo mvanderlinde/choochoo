@@ -87,7 +87,7 @@ export class Train {
 
   update(dt, throttle) {
     // up a steep mountain grade the engine can't go as fast (down to about 2/3 speed at 10%)
-    const top = MAX_SPEED * (1 - Math.min(0.1, Math.max(0, this.grade)) * 3.4);
+    const top = (this.topSpeed ?? MAX_SPEED) * (1 - Math.min(0.1, Math.max(0, this.grade)) * 3.4);
     if (throttle > 0) this.speed = this.speed > top ? Math.max(top, this.speed - 2 * dt) : Math.min(top, this.speed + ACCEL * dt);
     else if (throttle < 0) this.speed = Math.max(0, this.speed - BRAKE * dt);
     const ds = this.ds = this.speed * dt;

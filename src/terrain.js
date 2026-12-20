@@ -6,6 +6,7 @@ import { windowTexture, windowLitTexture, bulbsTexture } from './textures.js';
 import { coloredGeo, floraGeos, KIND, FLORA, MAX_DENSITY } from './flora.js';
 import { liftDistance } from './skitown.js';
 import { nightGlow } from './daynight.js';
+import { quality } from './settings.js';
 
 // Infinite terrain in square chunks that are built around the train and dropped behind it.
 const C = 200, SEG = 40, R = 4;
@@ -220,7 +221,7 @@ export class Terrain {
   // Trees, plants and props: each spot picks a biome (by how much of each biome it is), then a plant.
   addTrees(group, x0, z0, rand) {
     const density = smooth(-0.35, 0.35, perlin.noise(x0 / 600 + 0.3, z0 / 600 + 0.3, 4.4));
-    const attempts = (15 + density * 110) * MAX_DENSITY;
+    const attempts = (15 + density * 110) * MAX_DENSITY * quality.flora; // (fewer at lower quality settings)
     const lists = {};
     for (let i = 0; i < attempts; i++) {
       const x = x0 + rand() * C, z = z0 + rand() * C;

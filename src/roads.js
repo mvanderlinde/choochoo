@@ -439,12 +439,12 @@ export class Roads {
       r.arm = target > r.arm ? Math.min(1, r.arm + dt / 2.2) : Math.max(0, r.arm - dt / 2.2);
       const flashing = r.active || r.arm > 0;
       if (flashing) { r.flashT += dt; bellDist = Math.min(bellDist, dLoco); } else r.flashT = 0;
-      const phase = Math.floor(r.flashT * 2.5) % 2;
+      const phase = Math.floor(r.flashT * 2.5) % 2; // (with this.steady, both lights just stay on: calmer)
       const down = smooth(0, 1, r.arm);
       for (const gate of r.gates) {
         gate.pivot.rotation.z = -Math.PI / 2 * 0.96 * (1 - down);
         gate.lights.forEach((pair, i) => {
-          const on = flashing && i === phase;
+          const on = flashing && (this.steady || i === phase);
           for (const l of pair) l.material = on ? this.m.on : this.m.off;
           gate.glows[i].visible = on;
         });

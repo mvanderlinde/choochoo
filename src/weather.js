@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { quality } from './settings.js';
 import { biomeWeights, snowiness, wetness, smooth, mix } from './heights.js';
 import { ICON } from './biomes.js';
 import { glowTexture, leafTexture } from './textures.js';
@@ -77,10 +78,10 @@ export class Weather {
     const snowy = snowiness(bw); // falling snow vs rain
     const w = bw.w, t = {
       cloud: smooth(-0.06, 0.16, wet),
-      rain: precip * (1 - snowy),
-      snowfall: precip * snowy,
+      rain: precip * (1 - snowy) * (this.calm ?? 1), // (less, or none, at the calmer stimulation levels)
+      snowfall: precip * snowy * (this.calm ?? 1),
       ground: snowy,
-      leaves: (w.autumn ?? 0) * (1 - precip),
+      leaves: (w.autumn ?? 0) * (1 - precip) * (this.calm ?? 1),
       mist: 0,
     };
     for (const b in w) t.mist += w[b] * (MIST[b] ?? 0);
@@ -173,7 +174,8 @@ export class Weather {
     };
     if (!this.placed) { for (const list of [this.rainDrops, this.flakes, this.leafList]) for (const p of list) spawn(p, true); this.placed = true; }
 
-    const nl = Math.round(LEAF_N * leaves);
+    const fall = quality.particles; // (fewer at lower quality)
+    const nl = Math.round(LEAF_N * leaves * fall);
     this.leaves.visible = nl > 0;
     if (nl > 0) {
       const a = this.leafGeo.attributes.position.array;
@@ -189,7 +191,7 @@ export class Weather {
       this.leafGeo.attributes.position.needsUpdate = true;
     }
 
-    const nr = Math.round(RAIN_N * rain);
+    const nr = Math.round(RAIN_N * rain * fall);
     this.rain.visible = nr > 0;
     if (nr > 0) {
       const a = this.rainGeo.attributes.position.array;
@@ -205,7 +207,7 @@ export class Weather {
       this.rain.material.opacity = 0.35 + 0.45 * rain;
     }
 
-    const ns = Math.round(SNOW_N * snow);
+    const ns = Math.round(SNOW_N * snow * fall);
     this.snow.visible = ns > 0;
     if (ns > 0) {
       const a = this.snowGeo.attributes.position.array;
