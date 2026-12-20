@@ -67,6 +67,7 @@ The start screen has two big buttons, ▶ Play and ⚙️ Settings. There's no s
 - **Stimulation level** (Normal, the default, Less or Least):
   - Less is quieter, with a softer horn that only sounds when it's pressed (not when leaving stations and depots or at drawbridges), softer bells, no bells for key-mashing or taps on the world, a gentler top speed, lighter weather and slightly softer colours.
   - Least is quieter still: no spoken lines, crossing or drawbridge bells, beeps or ships' horns; a soft horn only when pressed, and not too often; crossing lights that stay on instead of flashing; no rain, snow or falling leaves; a slow top speed; and muted colours.
+- **Fuel** (Off, the default, or On): with it on, a fuel gauge under the passengers runs down from full over the **fuel limit** (a slider from 5 to 20 minutes of play, 15 by default; paused time doesn't count). When it's empty the screen says "Out of Fuel", the train carries on at its usual speed and stops by itself at the next station (or at the next depot, if it turns into one), and the ride fades to "Thanks for playing! :)" and ends. Reload the page to play again.
 - **Settings PIN**: an optional 4-digit PIN that has to be entered to open Settings. Forgot it? Open the game with `?resetpin` added to the address to remove it.
 
 ## Controls

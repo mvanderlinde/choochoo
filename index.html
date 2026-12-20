@@ -75,6 +75,25 @@
   #settings .dots span.on { background: #2f7fe0; }
   #settings .dots.shake { animation: shake .4s; }
   @keyframes shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+  #settings input.slider { width: 100%; height: 36px; margin: 0; accent-color: #2f7fe0; touch-action: pan-x; cursor: pointer; }
+  #settings .sliderEnds { display: flex; justify-content: space-between; font-size: 13px; color: #7a8aa8; font-weight: 600; }
+  /* the fuel gauge (when Fuel is on in Settings), under the passengers */
+  #fuel { display: none; position: fixed; left: 16px; top: 78px; align-items: center; gap: 8px; background: rgba(255,255,255,.55);
+    border-radius: 18px; padding: 6px 12px; pointer-events: none; font-weight: 800; color: #1d3e7a; font-size: 18px; }
+  #fuel.on { display: flex; }
+  #fuel .icon { font-size: 30px; }
+  #fuel .bar { width: clamp(90px, 22vmin, 170px); height: 20px; border-radius: 10px; background: rgba(0,0,0,.15); overflow: hidden;
+    border: 3px solid rgba(255,255,255,.9); }
+  #fuel .fill { height: 100%; width: 100%; background: #2fbf4a; border-radius: 7px; transition: background .5s; }
+  #fuel.low .fill { background: #f2a71b; }
+  #fuel.empty .fill { background: #e0453a; }
+  #fuel.empty .bar { border-color: #e0453a; }
+  body.touch #fuel { left: var(--l); top: calc(max(16px, env(safe-area-inset-top)) + 62px); }
+  /* the end of the ride, when the fuel's run out */
+  #thanks { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
+    background: rgba(40, 90, 160, .92); color: #fff; font-size: clamp(36px, 9vmin, 80px); font-weight: 900; text-shadow: 0 4px 0 rgba(0,0,0,.25);
+    opacity: 0; pointer-events: none; transition: opacity 2.5s; }
+  #thanks.on { opacity: 1; pointer-events: auto; }
   #settings .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 300px; margin: 0 auto; }
   #settings .keypad button { height: clamp(52px, 10vmin, 68px); border-radius: 18px; border: none; background: #e8eef8; color: #1d3e7a;
     font: 800 clamp(22px, 4.5vmin, 30px) system-ui, sans-serif; cursor: pointer; touch-action: none; }
@@ -118,6 +137,8 @@
   @media (max-width: 560px), (max-height: 560px) {
     #pax { font-size: 22px; border-radius: 12px; padding: 4px 10px; }
     #weather { font-size: 30px; }
+    #fuel { top: 56px; font-size: 14px; padding: 4px 10px; border-radius: 12px; } #fuel .icon { font-size: 20px; } #fuel .bar { height: 14px; }
+    body.touch #fuel { top: calc(max(16px, env(safe-area-inset-top)) + 44px); }
     #hint { font-size: 24px; top: 64px; }
     body.touch #cam, body.touch #map { top: calc(max(var(--gap), env(safe-area-inset-top)) + 46px); }
   }
@@ -146,6 +167,8 @@
 <div id="start">🚂 Building the world…</div>
 <div id="pax"></div>
 <div id="weather"></div>
+<div id="fuel"><span class="icon">⛽</span><span>E</span><div class="bar"><div class="fill"></div></div><span>F</span></div>
+<div id="thanks">Thanks for playing! :)</div>
 <div id="hint">Press ⬆️ to go!</div>
 <div id="depotMenu"></div>
 <div id="arrows"><div class="arrow" id="aL" data-key="ArrowLeft">⬅</div><div class="arrow" id="aR" data-key="ArrowRight">➡</div></div>

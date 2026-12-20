@@ -4,12 +4,16 @@ const KEY = 'choochoo.settings';
 
 export const QUALITY_LEVELS = ['low', 'medium', 'high'];
 export const STIM_LEVELS = ['normal', 'less', 'least'];
+export const FUEL_MIN = 5, FUEL_MAX = 20; // minutes a tank of fuel can be set to last
 
 const stored = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
 export const settings = {
   quality: QUALITY_LEVELS.includes(stored.quality) ? stored.quality : 'high',
   stim: STIM_LEVELS.includes(stored.stim) ? stored.stim : 'normal',
   pin: /^\d{4}$/.test(stored.pin ?? '') ? stored.pin : null,
+  // Fuel: a tank lasts fuelMinutes of play; once it's empty, the ride ends at the next station or depot
+  fuel: stored.fuel === true,
+  fuelMinutes: Number.isInteger(stored.fuelMinutes) ? Math.min(FUEL_MAX, Math.max(FUEL_MIN, stored.fuelMinutes)) : 15,
 };
 // forgot the PIN? open the game with ?resetpin to remove it
 if (new URLSearchParams(location.search).has('resetpin')) { settings.pin = null; save(); }
