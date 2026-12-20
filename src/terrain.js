@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { naturalHeight, smooth, mix, perlin, WATER_Y, mulberry32, groundSnow, biomeWeights, snowiness } from './heights.js';
+import { quarrySiteAt } from './biomes.js';
 import { windowTexture, windowLitTexture, bulbsTexture } from './textures.js';
 import { coloredGeo, floraGeos, KIND, FLORA, MAX_DENSITY } from './flora.js';
 import { liftDistance } from './skitown.js';
@@ -15,10 +16,11 @@ const V3 = THREE.Vector3;
 
 export { coloredGeo };
 
+const quarryRockA = new THREE.Color(0xb3a48c), quarryRockB = new THREE.Color(0x8f8170);
 // ground colours per biome (two shades, mixed with noise)
 const GROUND = {
   meadow: [0x5aa64a, 0x86c95a], autumn: [0x8f9a3c, 0xc49a46], winter: [0x5aa64a, 0x86c95a], christmas: [0x5aa64a, 0x86c95a],
-  swamp: [0x4a5a2a, 0x6a6432], rainforest: [0x2c8a34, 0x4cae3a], mountain: [0x5a9446, 0x7fb256], ocean: [0x8fbf5e, 0xb8c873],
+  quarry: [0xae9a7a, 0xc4b394], swamp: [0x4a5a2a, 0x6a6432], rainforest: [0x2c8a34, 0x4cae3a], mountain: [0x5a9446, 0x7fb256], ocean: [0x8fbf5e, 0xb8c873],
 };
 export const GROUND_C = Object.fromEntries(Object.entries(GROUND).map(([b, [p, q]]) => [b, [new THREE.Color(p), new THREE.Color(q)]]));
 
@@ -148,7 +150,7 @@ export class Terrain {
     const n = new V3(), c = new THREE.Color();
     const sand = new THREE.Color(0xd9c98f),
       rock = new THREE.Color(0x857d74), snow = new THREE.Color(0xf4f7fb), town = new THREE.Color(0xb9b3a4), gravel = new THREE.Color(0x8f877c), yard = new THREE.Color(0x77706a),
-      leafy = new THREE.Color(0xc8742c), mud = new THREE.Color(0x4b4127);
+      leafy = new THREE.Color(0xc8742c), mud = new THREE.Color(0x4b4127), dust = new THREE.Color(0xb9a888), pad = new THREE.Color(0xa08c6c);
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const v = j * (N + 1) + i, x = x0 + i * cs, z = z0 + j * cs, h = H[(j + 1) * M + i + 1];
       n.set(H[(j + 1) * M + i] - H[(j + 1) * M + i + 2], 2 * cs, H[j * M + i + 1] - H[(j + 2) * M + i + 1]).normalize();
@@ -163,7 +165,7 @@ export class Terrain {
         const inTown = smooth(st.townR + 10, st.townR - 20, Math.hypot(x - st.trackPos.x, z - st.trackPos.z));
         if (st.biome === 'mountain') { // ski village: snowy streets, and a snowy ski run up the mountain
           c.lerp(snow, 0.95 * Math.max(inTown, st.lift ? smooth(26, 14, liftDistance(st.lift, x, z)) : 0));
-        } else c.lerp(town, 0.85 * inTown);
+        } else c.lerp(st.biome === 'quarry' ? dust : town, 0.85 * inTown); // (a quarry station's yard is dusty)
       }
       if (this.depots?.list.size) c.lerp(yard, 0.9 * smooth(10, 0, this.depots.outside(x, z)));
       c.lerp(rock, smooth(0.86, 0.7, n.y));
@@ -172,6 +174,13 @@ export class Terrain {
       c.lerp(sand, smooth(WATER_Y + 1.6 + ocean * 1.8, WATER_Y + 0.4, h) * (1 - swamp)); // beaches (wide by the sea)
       if (swamp) c.lerp(mud, swamp * smooth(WATER_Y + 1.1, WATER_Y + 0.2, h));
       c.lerp(snow, 0.93 * snowiness(bw) * smooth(0.55, 0.8, n.y)); // winter regions
+      const q = bw.w.quarry ?? 0;
+      if (q) { // stripes of different rock up the quarry walls, and the work sites' pads churned up by the trucks
+        const band = 0.5 + 0.5 * Math.sin(h * 1.4 + perlin.noise(x / 30, z / 30, 3.1) * 3);
+        c.lerp(band > 0.5 ? quarryRockA : quarryRockB, q * 0.8 * smooth(0.86, 0.6, n.y));
+        const site = quarrySiteAt(x, z, 10);
+        if (site) c.lerp(pad, q * 0.7 * smooth(site.r + 10, site.r - 10, Math.hypot(x - site.x, z - site.z)));
+      }
       const tr = this.net.nearest(x, z, 6);
       if (tr && tr.mode === 'normal') c.lerp(gravel, smooth(6, 3, tr.d));
       col.set([c.r, c.g, c.b], v * 3);
@@ -204,6 +213,7 @@ export class Terrain {
       if (Math.hypot(x - st.trackPos.x, z - st.trackPos.z) < st.townR + pad) return true;
       if (st.lift && liftDistance(st.lift, x, z) < 14 + pad) return true; // keep the lift line and ski run clear
     }
+    if (quarrySiteAt(x, z, pad)) return true; // (nothing growing on the quarry work sites)
     return !!this.depots?.near(x, z, pad);
   }
 

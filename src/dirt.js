@@ -8,7 +8,7 @@ import { glowCopy } from './daynight.js';
 // trains in the depots (which share the originals) stay clean.
 
 // how muddy each biome's track is
-const MUD = { meadow: 1, autumn: 1.2, winter: 0.6, christmas: 0.6, swamp: 2.2, rainforest: 1.6, mountain: 1, ocean: 1 };
+const MUD = { meadow: 1, autumn: 1.2, winter: 0.6, christmas: 0.6, swamp: 2.2, rainforest: 1.6, mountain: 1, ocean: 1, quarry: 1.4 };
 const DIRTY_AFTER = 3500;  // metres of (meadow) track from clean to filthy: about 3 minutes at full speed
 const WASH = 0.02;         // per second in heavy rain: about a minute of downpour gets it clean
 const DRY = 0.08;          // how quickly it dries off after the rain

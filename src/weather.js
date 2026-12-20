@@ -9,7 +9,7 @@ import { SKY_TOP, SKY_HORIZON } from './world.js';
 
 const RAIN_N = 4500, SNOW_N = 3200, LEAF_N = 700;
 // lakes and sea take on the biome's colour; swamps and rainforests are misty
-const WATER = { meadow: 0x2f86d0, autumn: 0x3a7fb4, winter: 0x2f86d0, christmas: 0x2f86d0, swamp: 0x2f4f4a, rainforest: 0x2a8f8a, mountain: 0x3a92c8, ocean: 0x1c6fc2 };
+const WATER = { meadow: 0x2f86d0, autumn: 0x3a7fb4, winter: 0x2f86d0, christmas: 0x2f86d0, swamp: 0x2f4f4a, rainforest: 0x2a8f8a, mountain: 0x3a92c8, ocean: 0x1c6fc2, quarry: 0x4f8fa0 };
 const MIST = { swamp: 0.75, rainforest: 0.4 };
 const MIST_COLOR = { swamp: 0xa7b391, rainforest: 0xc4d8cc };
 const LEAF_COLORS = [0xd9641e, 0xc0392b, 0xe8b02e, 0xb5651d, 0xf2a03d];

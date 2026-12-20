@@ -21,6 +21,7 @@ const STEP = 6;       // track polylines are sampled every STEP metres
 const BIOME_RGB = {
   meadow: [118, 178, 86], autumn: [196, 140, 64], winter: [226, 234, 242], christmas: [232, 238, 246],
   swamp: [108, 124, 78], rainforest: [56, 140, 62], mountain: [150, 144, 132], ocean: [222, 206, 150],
+  quarry: [196, 176, 140],
 };
 
 export class Minimap {
@@ -173,7 +174,7 @@ export class Minimap {
       ctx.fillText(ch, sx, sy + 1);
     };
     for (const dp of this.depots.list) if (shown.has(dp.edge)) icon(dp.p.x, dp.p.z, '🫧');
-    for (const st of this.stations.list) if (shown.has(st.edge)) icon(st.trackPos.x, st.trackPos.z, '🚉');
+    for (const st of this.stations.list) if (shown.has(st.edge)) icon(st.trackPos.x, st.trackPos.z, st.biome === 'quarry' ? '⛏️' : '🚉');
     for (const cr of this.crossings?.list ?? []) if (shown.has(cr.edge)) icon(cr.c.x, cr.c.z, cr.river ? '🚢' : '🌉');
 
     const T = S * 0.05;

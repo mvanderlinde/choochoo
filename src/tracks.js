@@ -31,6 +31,9 @@ const STEP = 8;          // spacing of curve control points (m)
 const LOOKAHEAD = 1500;  // keep this much track generated ahead (m)
 const CELL = 32;         // spatial hash cell size (m)
 const CLEAR = 22;        // new track keeps at least this far from other track (m)
+const NEAR = 55;         // ...and, where it can, this far, rather than running along right beside it
+const GENTLE = 7;        // (the first few BENDS: the ones it'll use just to keep that bit further away)
+const SIGHT = 900;       // no line ends within this distance of the train (beyond the fog)
 // extra curvature to try when the planned line is blocked (the last few are sharp, for when it's boxed in)
 const BENDS = [0, 0.002, -0.002, 0.004, -0.004, 0.006, -0.006, 0.009, -0.009, 0.012, -0.012];
 const V3 = THREE.Vector3;
@@ -91,10 +94,13 @@ export class TrackNetwork {
     this.texR = arrowTexture('right');
   }
 
-  // Creates the first node and the first edge (always a station, so the ride starts at one).
+  // Creates the first node and the first edge: a depot, where the ride starts with the train waking
+  // up in its sleeping shed (main.js).
   start() {
     const root = this.makeNode(new V3(0, guide(0, 0), 0), 0, 0, 0, 0, 0);
-    return this.makeEdge(root, { station: true });
+    const e = this.makeEdge(root, { depot: true });
+    if (e.depot) this.makeYardLoop(root, e);
+    return e;
   }
 
   makeNode(pos, heading, curv, pref, sinceJunction, sinceStation) {
@@ -120,7 +126,15 @@ export class TrackNetwork {
     const n = Math.round(L / STEP);
     // By the sea, one line follows the coast (a little way inland, so there's a beach); at junctions the
     // other branch heads off inland, and once it's well away from the sea it's free to wander.
-    const follow = opts.branch === -1 ? false : (node.follow ?? true);
+    // (the branch that turns towards the sea is the one that follows the coast: the other one turns
+    // away from it, inland, rather than out over the water)
+    let follow = node.follow ?? true;
+    if (opts.branch) {
+      const bw0 = biomeWeights(node.pos.x, node.pos.z), c = bw0.ocean;
+      // (branch 1 turns left; away from the sea, branch -1 is the one that doesn't follow, as ever)
+      const seaLeft = !(c && bw0.oceanW > 0.05) || c.dx * Math.cos(node.heading) - c.dz * Math.sin(node.heading) > 0;
+      if (opts.branch !== (seaLeft ? 1 : -1)) follow = false;
+    }
     const canSteer = !opts.station && !opts.depot && !opts.grand;
     // Up in the mountains the line climbs (climb 1) until it's up on the massif's high shoulder, goes
     // round below the summits for a while (2), then heads back down (-1). At a junction at the foot of
@@ -188,15 +202,18 @@ export class TrackNetwork {
         ty += THREE.MathUtils.clamp(gy - ty, -GRADE * STEP, GRADE * STEP); // (where the line will be: see below)
         pts.push(new V3(x, gy, z));
       }
-      return { pts, x, z, h, endCurv, steered, climb, ring, hits: this.clash(node, pts) };
+      return { pts, x, z, h, endCurv, steered, climb, ring, ...this.clash(node, pts) };
     };
     // Lay the planned line if it's clear of other track; if not, bend it one way or the other.
     // Station and depot lines must be straight, so they don't bend (the caller lays plain track instead).
+    // (and if it's clear but runs along right beside other track, bend it gently away if that helps)
     let best = null;
-    for (const bend of canSteer ? BENDS : [0]) {
-      const p = path(bend);
-      if (!best || p.hits < best.hits) best = p;
-      if (!p.hits) break;
+    const bends = canSteer ? BENDS : [0];
+    for (let i = 0; i < bends.length; i++) {
+      if (best && !best.hits && i >= GENTLE) break;
+      const p = path(bends[i]);
+      if (!best || p.hits < best.hits || (p.hits === best.hits && p.near < best.near)) best = p;
+      if (!p.hits && !p.near) break;
     }
     if (best.hits && opts.optional) return null;
     const { pts, x, z, h, endCurv, steered, climb, ring } = best;
@@ -228,6 +245,7 @@ export class TrackNetwork {
       if (!crossing) return null; // no room for its river or highway: plain track instead
     }
     const e = new Edge(node, pts);
+    e.follows = follow;
     e.crossing = crossing;
     e.wantsStation = !!opts.station;
     e.wantsDepot = !!opts.depot;
@@ -246,27 +264,28 @@ export class TrackNetwork {
     return this.register(node, e);
   }
 
-  // How many points of a planned line come too close to other track (or somewhere blocked).
-  // Track right at the start node is ignored (that's where the line joins), and so are its sister
-  // branches until they've had room to fan apart.
+  // How many points of a planned line come too close to other track (or somewhere blocked): hits;
+  // and how many run along near it (within NEAR): near. Track right at the start node is ignored
+  // (that's where the line joins), and so are its sister branches until they've had room to fan apart.
   clash(node, pts) {
-    let hits = 0;
-    const r = Math.ceil(CLEAR / CELL), o = node.pos;
+    let hits = 0, near = 0;
+    const r = Math.ceil(NEAR / CELL), o = node.pos;
     for (const p of pts) {
       if (Math.hypot(p.x - o.x, p.z - o.z) < 30) continue;
-      let hit = !!this.blocked?.(p.x, p.z);
+      let hit = !!this.blocked?.(p.x, p.z), close = false;
       const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
       for (let i = -r; i <= r && !hit; i++) for (let j = -r; j <= r && !hit; j++) {
         for (const q of this.grid.get(this.key(cx + i, cz + j)) ?? []) {
-          if (Math.hypot(q.x - p.x, q.z - p.z) >= CLEAR) continue;
-          const fromHere = Math.hypot(q.x - o.x, q.z - o.z);
-          if (fromHere < 40 || (q.e.from === node && fromHere < 90)) continue;
-          hit = true; break;
+          const d = Math.hypot(q.x - p.x, q.z - p.z);
+          if (d >= NEAR) continue;
+          const fromHere = Math.hypot(q.x - o.x, q.z - o.z), sister = q.e.from === node;
+          if (d < CLEAR && !(fromHere < 40 || (sister && fromHere < 90))) { hit = true; break; }
+          if (!(fromHere < 60 || (sister && fromHere < 200))) close = true;
         }
       }
-      if (hit) hits++;
+      if (hit) hits++; else if (close) near++;
     }
-    return hits;
+    return { hits, near };
   }
 
   register(node, e) {
@@ -362,7 +381,7 @@ export class TrackNetwork {
       if (lat(A) < lat(B)) { node.left = A; node.right = B; } else { node.left = B; node.right = A; }
       node.defaultSide = this.rand() < 0.5 ? 'left' : 'right';
       // by the sea, carry on along the coast unless the driver picks the other way
-      if (biomeWeights(node.pos.x, node.pos.z).oceanW > 0.3 && (node.follow ?? true)) node.defaultSide = node.left === node.outs[0] ? 'left' : 'right';
+      if (biomeWeights(node.pos.x, node.pos.z).oceanW > 0.3 && (node.follow ?? true)) node.defaultSide = node.left.follows ? 'left' : 'right';
       if (node.inEdge) this.buildSign(node);
     } else {
       // now and then a grand bridge, high over a big river with ships or a busy highway (in gentle
@@ -372,7 +391,9 @@ export class TrackNetwork {
         this.grandRand() < 0.45;
       const g = grand && this.makeEdge(node, { grand: true, optional: true });
       if (g) return;
-      const station = !depotFirst && clear && level && !afterDepot && (node.sinceStation >= 4 || (node.sinceStation >= 2 && this.rand() < 0.5));
+      // (a quarry always has a station in the middle of it)
+      const quarry = (w.quarry ?? 0) > 0.75 && node.sinceStation >= 2;
+      const station = !depotFirst && clear && level && !afterDepot && (quarry || node.sinceStation >= 4 || (node.sinceStation >= 2 && this.rand() < 0.5));
       const depot = depotFirst || (!station && depotOk && this.rand() < 0.35 + 0.55 * urge);
       // (a station or depot needs a straight run; if that's blocked, it's plain track here instead)
       const e = (station || depot) && this.makeEdge(node, { station, depot, optional: true }) ||
@@ -390,7 +411,7 @@ export class TrackNetwork {
     let n = node;
     while (n.inEdge && !n.isJunction && chain.length < 20) { chain.push(n.inEdge); n = n.inEdge.from; }
     if (!n.isJunction || n.washSide || !chain.length || !n.outs.includes(chain[chain.length - 1])) return false;
-    const near = (p) => this.trainPos && p.distanceTo(this.trainPos) < 700;
+    const near = (p) => this.trainPos && p.distanceTo(this.trainPos) < SIGHT;
     if (near(n.pos) || chain.some((e) => e === this.trainEdge || near(e.mid) || near(e.to.pos))) return false;
     for (const e of chain) this.removeEdge(e);
     this.unJunction(n);
@@ -420,6 +441,20 @@ export class TrackNetwork {
       this.generateOuts(n);
       for (const e of n.outs) queue.push([e.to, dist + e.length]);
     }
+    // The other lines (ones the train can't reach any more) never end in sight either: one whose
+    // end comes within SIGHT of the train carries on until it's out of sight. (Otherwise a branch
+    // that's curled round near the line just stops short, in mid-air.)
+    for (let k = 0; k < 4; k++) {
+      let grew = false;
+      for (const e of [...this.edges]) {
+        const n = e.to;
+        if (n.outs.length || n.stuck || n.pos.distanceTo(this.trainPos) > SIGHT) continue;
+        this.generateOuts(n);
+        if (!n.outs.length) n.stuck = true; // (boxed in: don't keep trying)
+        grew = true;
+      }
+      if (!grew) break;
+    }
   }
 
   // Delete track the train can no longer reach once it is far away.
@@ -432,7 +467,8 @@ export class TrackNetwork {
     }
     // A piece only goes once everything hanging off its end has gone too, so a branch that curls
     // back near the line doesn't leave a stray bit of track behind, floating in the middle of nowhere.
-    const far = (e) => [e.from.pos, e.mid, e.to.pos].every((p) => p.distanceTo(pos) > 600);
+    // (and only beyond SIGHT, where expand() leaves ends be: or the two would keep growing and cutting it)
+    const far = (e) => [e.from.pos, e.mid, e.to.pos].every((p) => p.distanceTo(pos) > SIGHT + 50);
     const memo = new Map();
     const removable = (e) => {
       if (memo.has(e)) return memo.get(e);

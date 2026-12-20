@@ -204,12 +204,32 @@ export class Sound {
     o.start(t); lfo.start(t); o.stop(t + 0.6); lfo.stop(t + 0.6);
   }
 
-  // little car horn "beep beep"
-  beep() {
+  // little car horn "beep beep" (vol: quieter further away)
+  beep(vol = 1) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    for (const s of [0, 0.22]) { this.tone(440, t + s, 0.15, 0.06, 'square'); this.tone(554, t + s, 0.15, 0.05, 'square'); }
+    for (const s of [0, 0.22]) { this.tone(440, t + s, 0.15, 0.06 * vol, 'square'); this.tone(554, t + s, 0.15, 0.05 * vol, 'square'); }
   }
+
+  // a dump truck backing up: "beep... beep..."
+  reverseBeep(vol = 1) {
+    if (!this.ctx) return;
+    this.tone(1040, this.ctx.currentTime, 0.3, 0.05 * vol, 'square');
+  }
+
+  // rocks tumbling out of a dump truck (rumble), or a bucketful dropped in (clunk)
+  rumble(vol = 1, dur = 1.6, f = 500) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noise;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4 * vol, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp).connect(g).connect(this.master);
+    n.start(t, 0, Math.min(dur, this.noise.duration));
+  }
+  clunk(vol = 1) { this.rumble(vol * 0.7, 0.5, 900); }
 
   // steady rain hiss, v = 0..1
   setRain(v) {

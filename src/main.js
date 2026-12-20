@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TrackNetwork } from './tracks.js';
-import { StationManager } from './stations.js';
+import { StationManager, Person } from './stations.js';
+import { QuarryWorks } from './quarry.js';
 import { Terrain, CHUNK, CHUNK_R } from './terrain.js';
 import { FarLand } from './farland.js';
 import { Roads } from './roads.js';
@@ -82,9 +83,19 @@ net.onEdgeRemoved = (e) => {
   if (e.crossing) grandCrossings.release(e.crossing, net.trainPos);
 };
 
-const firstEdge = net.start();
-// start stopped with the coaches beside the first platform
-const train = new Train(scene, net, firstEdge, firstEdge.length / 2 + 38.5);
+// The ride starts in a depot, asleep in its sleeping shed with the shutters down. Press go and the
+// shutters roll up, "Good morning!", and off you drive.
+const firstEdge = net.start(), startDp = firstEdge.depot;
+let train;
+if (startDp) {
+  const R = startDp.roads.sleep, p = new THREE.Vector3();
+  let d = R.length; // (the head of the train where it stops to sleep)
+  for (let x = 0; x <= R.length; x += 0.25) { R.pointAt(x, p); if (startDp.local(p.x, p.z).u >= startDp.spots.sleep) { d = x; break; } }
+  train = new Train(scene, net, R, d);
+  startDp.visit = { choice: 'sleep', painted: new Set(), sleep: 'waiting' };
+  startDp.fan.pick = R;
+  startDp.shut = startDp.shutTarget = 1;
+} else train = new Train(scene, net, firstEdge, firstEdge.length / 2); // (no room for the depot: just on the line)
 net.expand(train.edge, train.d);
 const world = createWorld(scene);
 const farLand = new FarLand(scene);
@@ -93,8 +104,10 @@ const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
 const dayNight = new DayNight(scene, hourParam !== null ? Number(hourParam) % 24 : 9);
+// the trucks, diggers and workers busy in the quarries near the train
+const quarries = new QuarryWorks(scene, { net, roads, depots, crossings: grandCrossings, stations, terrain, Person });
 const minimap = new Minimap(document.getElementById('minimap'), net, train, stations, depots, grandCrossings);
-window.game = { train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings, farLand }; // handy for debugging in the console
+window.game = { quarries, train, net, stations, terrain, roads, weather, dayNight, depots, minimap, crossings: grandCrossings, farLand }; // handy for debugging in the console
 
 // ---------- input ----------
 const held = new Set();
@@ -127,9 +140,10 @@ function start() {
   started = true;
   sound.init();
   startEl.classList.add('hidden');
-  // the first station has nobody waiting: straight to "All aboard!" and off we go
-  sound.say('All aboard!');
-  setTimeout(() => sound.horn(), 1100);
+  // the shutters roll up ("Good morning!" once they're up: see depotAssist)
+  const v = startDp?.visit;
+  if (v?.sleep === 'waiting') { v.sleep = 'opening'; startDp.shutTarget = 0; }
+  else { sound.say('All aboard!'); setTimeout(() => sound.horn(), 1100); }
 }
 startEl.addEventListener('click', start);
 // added to the home screen, the game still opens with no connection (see sw.js)
@@ -586,6 +600,7 @@ renderer.setAnimationLoop(() => {
     farLand.update(p, [(cx - CHUNK_R) * CHUNK + m, (cz - CHUNK_R) * CHUNK + m, (cx + CHUNK_R + 1) * CHUNK - m, (cz + CHUNK_R + 1) * CHUNK - m]);
   }
   stations.update(dt, train, dayNight.lights);
+  quarries.update(dt, train, sound);
   depots.update(dt, train.loco.group.position, train, dayNight.lights);
   grandCrossings.update(dt, train.loco.group.position, sound);
   const crossings = crossingsAhead();
