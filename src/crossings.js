@@ -355,7 +355,7 @@ export class CrossingManager {
 
   updateDraw(cr, dt, sound) {
     const d = cr.draw, sh = cr.tall, gone = !(performance.now() - d.seen < 2000); // (the train went another way)
-    if (d.state === 'waiting' && d.speed < 0.1 && d.dist < 200) { d.state = 'raising'; d.t = 0; sound?.horn(); }
+    if (d.state === 'waiting' && d.speed < 0.1 && d.dist < 200) { d.state = 'raising'; d.t = 0; sound?.horn(true); }
     if (d.state === 'raising' || d.state === 'lowering') {
       d.t = Math.min(1, d.t + dt / DRAW.time);
       const k = THREE.MathUtils.smoothstep(d.t, 0, 1);
@@ -364,7 +364,7 @@ export class CrossingManager {
       if (d.t >= 1) {
         d.state = d.state === 'raising' ? 'up' : 'done';
         if (d.state === 'up') sound?.shipHorn(0.1);
-        else { this.setDraw(cr, 0); sound?.horn(); }
+        else { this.setDraw(cr, 0); sound?.horn(true); }
       }
     }
     if (!sh) return;

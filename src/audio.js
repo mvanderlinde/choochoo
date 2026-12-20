@@ -2,12 +2,13 @@ const mix = (a, b, t) => a + (b - a) * t;
 
 // All sounds are synthesized with the Web Audio API; no audio files needed.
 export class Sound {
-  init() {
+  // calm: the stimulation level (see settings.js)
+  init(calm) {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.7;
+    this.setCalm(calm);
     this.master.connect(this.ctx.destination);
     const len = this.ctx.sampleRate;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -20,10 +21,17 @@ export class Sound {
     } catch { /* speech not available */ }
   }
 
-  horn() {
-    if (!this.ctx) return;
+  // the stimulation level: loudness, and which sounds play at all
+  setCalm(calm) {
+    this.calm = calm;
+    this.master?.gain.setValueAtTime(calm.volume, this.ctx.currentTime);
+  }
+
+  // auto: a horn the game blows by itself (not at the calmer stimulation levels)
+  horn(auto = false) {
+    if (!this.ctx || (auto && this.calm?.autoHorns === false)) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastHorn < 1.4) return; // stop mashing from being deafening
+    if (t - this.lastHorn < ((this.calm?.horn ?? 1) < 1 ? 3 : 1.4)) return; // stop mashing from being deafening (and less often at calmer levels)
     this.lastHorn = t;
     this.blast(t, 0.32);
     this.blast(t + 0.45, 0.75);
@@ -31,7 +39,7 @@ export class Sound {
 
   // A big ship's deep foghorn: two long low blasts. far: 0 (close by) .. 1 (far off, quieter)
   shipHorn(far = 0) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.calm?.ships === false) return;
     const ctx = this.ctx, t0 = ctx.currentTime, vol = 0.26 * (1 - 0.6 * far);
     for (const [t, dur] of [[t0, 1.1], [t0 + 1.5, 1.6]]) {
       const out = ctx.createGain();
@@ -59,8 +67,9 @@ export class Sound {
     const ctx = this.ctx;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(0.22, t + 0.05);
-    out.gain.setValueAtTime(0.22, t + dur);
+    const v = 0.22 * (this.calm?.horn ?? 1);
+    out.gain.linearRampToValueAtTime(v, t + 0.05);
+    out.gain.setValueAtTime(v, t + dur);
     out.gain.linearRampToValueAtTime(0.0001, t + dur + 0.15);
     out.connect(this.master);
     const lp = ctx.createBiquadFilter();
@@ -164,7 +173,8 @@ export class Sound {
 
   // level crossing bell, quieter the further away it is
   bell(vol) {
-    if (!this.ctx) return;
+    vol *= this.calm?.bells ?? 1;
+    if (!this.ctx || vol <= 0) return;
     const t = this.ctx.currentTime;
     this.tone(1180, t, 0.35, 0.09 * vol, 'triangle');
     this.tone(2950, t, 0.2, 0.03 * vol);
@@ -206,7 +216,8 @@ export class Sound {
 
   // little car horn "beep beep" (vol: quieter further away)
   beep(vol = 1) {
-    if (!this.ctx) return;
+    vol *= this.calm?.bells ?? 1; // (beeps count as bells: none at the calmest level)
+    if (!this.ctx || vol <= 0) return;
     const t = this.ctx.currentTime;
     for (const s of [0, 0.22]) { this.tone(440, t + s, 0.15, 0.06 * vol, 'square'); this.tone(554, t + s, 0.15, 0.05 * vol, 'square'); }
   }
@@ -262,6 +273,7 @@ export class Sound {
   }
 
   say(text) {
+    if (this.calm?.speech === false) return;
     try {
       if (!this.voices?.local.length && !this.voices?.online.length) this.pickVoices();
       const id = this.sayId = (this.sayId ?? 0) + 1;

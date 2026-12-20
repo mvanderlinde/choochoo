@@ -55,9 +55,19 @@ Roads cross the track at level crossings, with cars, trucks and buses driving on
 cd train-game
 python3 -m http.server 8765
 ```
-Then open http://localhost:8765 and click (or press any key) to start. Sound needs that first click.
-The ride always starts in a depot, with the train asleep in its sleeping shed. Click to start and the shutters roll up ("Good morning!"), then press ⬆️ to drive out. The depot is in gentle country (meadow, autumn, winter or Christmas), and the first biome along the line is a random one, or the one you pick with `?biome=`.
+Then open http://localhost:8765 and press ▶ Play (or Enter) to start. Sound needs that first press.
+The ride always starts in a depot, with the train asleep in its sleeping shed. Press ▶ Play (or Enter) and the shutters roll up ("Good morning!"), then press ⬆️ to drive out. The depot is in gentle country (meadow, autumn, winter or Christmas), and the first biome along the line is a random one, or the one you pick with `?biome=`.
 Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get grand bridges much more often (or `?bridge=suspension`, `cantilever`, `towers`, `arch`, `stayed` or `viaduct` for lots of one design), `?depot=1` to get a depot straight away (and lots more after it), `?hour=19` to start at a particular time of day (the default is 9 in the morning), and `?biome=ocean` to pick the first biome you drive into (`meadow`, `autumn`, `winter`, `christmas`, `swamp`, `rainforest`, `mountain`, `ocean` or `quarry`).
+
+## Settings
+
+The start screen has two big buttons, ▶ Play and ⚙️ Settings. There's no settings button in the game itself, so little ones can't change them mid-ride; on a keyboard, Escape pauses the game and brings the two buttons back (Escape, Enter or ▶ Play carries on). Settings are kept in the browser:
+
+- **Quality** (Low, Medium or High, the default): Low draws at 1× resolution with no antialiasing or shadows and fewer trees, rain and snow, for older tablets and phones; Medium is in between. Changing it reloads the page into the same world (so mid-ride it starts the ride again).
+- **Stimulation level** (Normal, the default, Less or Least):
+  - Less is quieter, with a softer horn that only sounds when it's pressed (not when leaving stations and depots or at drawbridges), softer bells, no bells for key-mashing or taps on the world, a gentler top speed, lighter weather and slightly softer colours.
+  - Least is quieter still: no spoken lines, crossing or drawbridge bells, beeps or ships' horns; a soft horn only when pressed, and not too often; crossing lights that stay on instead of flashing; no rain, snow or falling leaves; a slow top speed; and muted colours.
+- **Settings PIN**: an optional 4-digit PIN that has to be entered to open Settings. Forgot it? Open the game with `?resetpin` added to the address to remove it.
 
 ## Controls
 | Key | Action |
@@ -70,6 +80,7 @@ Add `?seed=123` to the URL to replay a particular world, `?bridge=1` to get gran
 | C | Change camera (chase / orbit / cab / high) |
 | M | Show or hide the minimap |
 | F | Fullscreen |
+| Esc | Pause (with the Play and Settings buttons) |
 
 On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and the red ⬇ to slow down, and tap ⬅ / ➡ for the junctions, 📯 for the horn, 🎥 to change the camera and 🗺️ to show or hide the map. Tapping anywhere else rings the bell. It can be added to the home screen like an app (on an iPhone or iPad: Share, then Add to Home Screen): it gets its own train icon, opens full screen, and works without a connection once it has been opened once. Add `?touch` to the URL to show the buttons on a computer.
 
@@ -97,6 +108,8 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/models.js`: steam locomotive, tender and coaches built from Three.js shapes
 - `src/world.js`: sky, water and clouds that follow the camera
 - `src/audio.js`: horn, chuffing, bell (synthesized, no audio files)
+- `src/settings.js`: the Quality and Stimulation settings (and what each level changes) and the PIN, kept in the browser
+- `src/menu.js`: the start screen's Play and Settings buttons, the settings dialog and its PIN keypad
 - `src/minimap.js`: the round minimap in the corner (track, the way the train is going, stations, depots, water and biomes), toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
 - `manifest.webmanifest`, `sw.js` and `icons/`: what lets the game be added to the home screen as an app: its name, icon (`icons/icon.svg`, with PNGs rendered from it) and the offline copy (network first, falling back to the last version fetched)
