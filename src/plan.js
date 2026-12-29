@@ -98,7 +98,9 @@ export function planArea(seed, x0, z0, x1, z1) {
   const j0 = Math.floor((z0 - pad) / (SPACING * H)), j1 = Math.ceil((z1 + pad) / (SPACING * H));
   const sites = [];
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) sites.push(site(seed, i, j));
+  const T = [performance.now()];
   const tris = delaunay(sites);
+  T.push(performance.now());
 
   // junctions: one per triangle (its circumcentre), named by its three block centres
   const inside = (p, m) => p.x > x0 - m && p.x < x1 + m && p.z > z0 - m && p.z < z1 + m;
@@ -114,6 +116,7 @@ export function planArea(seed, x0, z0, x1, z1) {
       (byEdge.get(id) ?? byEdge.set(id, { id, a, b, ends: [] }).get(id)).ends.push(v);
     }
   }
+  T.push(performance.now());
   // lines: one between each pair of junctions whose triangles share a side
   let lines = [];
   for (const e of byEdge.values()) {
@@ -142,6 +145,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   lines = lines.filter((l) => !l.dropped);
   for (const v of verts.values()) v.lines = v.lines.filter((l) => !l.dropped);
 
+  T.push(performance.now());
   // Each mountain: one junction on the line round it has a line up onto the shoulder and right round
   // the summits in a big loop, and back down, instead of a line heading away from the mountain. (The
   // loop is inside the mountain's own block, so it can't run into any other track.)
@@ -259,7 +263,9 @@ export function planArea(seed, x0, z0, x1, z1) {
     }
     return arms;
   };
+  T.push(performance.now());
   for (const v of verts.values()) makeArms(v);
+  T.push(performance.now());
   // Junctions next to each other mustn't be too far apart in height for the line between them to
   // climb, at the steepest it may there (allowing a bit for curves): where they are, both move towards
   // each other's height (a few times over, as moving one can put it out with its other neighbours).
@@ -298,7 +304,9 @@ export function planArea(seed, x0, z0, x1, z1) {
     makeArms(v, true);
   }
   relax();
-  return { allLines, verts: [...verts.values()].filter((v) => inside(v, 0)), allVerts: verts, lines: lines.filter((l) => inside(l.p, 0) || inside(l.q, 0)), sites };
+  T.push(performance.now());
+  const times = T.slice(1).map((t, i) => Math.round(t - T[i]));
+  return { times, allLines, verts: [...verts.values()].filter((v) => inside(v, 0)), allVerts: verts, lines: lines.filter((l) => inside(l.p, 0) || inside(l.q, 0)), sites };
 }
 
 // sea, or within pad metres of it
@@ -492,13 +500,17 @@ function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
 // the same height all the way round (so the land falls away below it and the summits tower above),
 // right round the mountain and back to the switch. It keeps inside the mountain's own block.
 function summitLoop(v, A, M) {
-  const N = 90, c = Math.hypot(A.x - M.x, A.z - M.z), th0 = Math.atan2(A.x - M.x, A.z - M.z);
-  const RMIN = SUMMIT_RMIN, ths = [], rmax = [];
-  for (let k = 0; k < N; k++) { const th = th0 + (k / N) * 2 * Math.PI; ths.push(th); rmax.push(M.reserve - MARGIN); }
+  const N = 90, dth0 = (2 * Math.PI) / N, RMIN = SUMMIT_RMIN, rm = M.reserve - MARGIN;
   // (no room for it: another mountain's too close)
-  if (Math.min(...rmax) < RMIN) return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: 'no room' };
-  const g = (th, r) => ground(M.x + Math.sin(th) * r, M.z + Math.cos(th) * r);
-  const prof = ths.map((th, k) => { const out = []; for (let rr = RMIN; rr <= rmax[k]; rr += 10) out.push([rr, g(th, rr)]); return out; });
+  if (rm < RMIN) return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: 'no room' };
+  // the mountainside: the ground at each step round and each distance out (measured once a mountain)
+  if (!M.prof || M.profR !== rm) {
+    M.profR = rm;
+    M.prof = Array.from({ length: N }, (_, k) => { const out = []; for (let rr = RMIN; rr <= rm; rr += 10) out.push([rr, ground(M.x + Math.sin(k * dth0) * rr, M.z + Math.cos(k * dth0) * rr)]); return out; });
+  }
+  // (starting from the step round nearest the switch)
+  const sh = (((Math.round(Math.atan2(A.x - M.x, A.z - M.z) / dth0)) % N) + N) % N;
+  const ths = Array.from({ length: N }, (_, k) => (sh + k) * dth0), prof = ths.map((_, k) => M.prof[(sh + k) % N]);
   // How far out it runs at each step round: chosen for the whole way round at once (dynamic
   // programming over the steps and the distances out), so that it keeps to the surface of the
   // mountainside, climbing or dropping no more steeply than it may, bending gently, as high up as it
