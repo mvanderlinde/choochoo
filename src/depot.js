@@ -888,11 +888,14 @@ export class DepotManager {
 
   remove(dp) { dp.dispose(); this.list.delete(dp); dp.edge.depot = null; }
 
-  // New track that runs through a depot's yard removes the depot (happens far ahead, out of sight).
-  checkEdge(e) {
+  // New track that runs through a depot's yard removes the depot, when it's far off, out of sight.
+  // One in sight stays (and the train may be in it: taking its yard away would leave the train
+  // running on track that isn't there), and the new track squeezes past it as best it can.
+  checkEdge(e, trainPos) {
     const v = new V3();
     for (const dp of [...this.list]) {
       if (dp.edge === e || e.yard === dp) continue;
+      if (trainPos && dp.outside(trainPos.x, trainPos.z) < 1000) continue;
       for (let d = 0; d <= e.length; d += 6) {
         e.pointAt(d, v);
         if (dp.outside(v.x, v.z) < 8) { this.remove(dp); return dp; }

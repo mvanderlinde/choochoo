@@ -69,7 +69,7 @@ net.onEdgeAdded = (e) => {
     const st = stations.create(e);
     terrain.markDirtyArea(st.trackPos.x, st.trackPos.z, st.lift ? 420 : st.townR + 70); // (ski villages reach up the mountain)
   }
-  const gone = depots.checkEdge(e);
+  const gone = depots.checkEdge(e, net.trainPos);
   if (gone) { terrain.markDirtyArea(gone.p.x, gone.p.z, 220); if (gone.loop) net.dropYardLoop(gone.loop); }
   if (e.wantsDepot) {
     const dp = depots.create(e);
