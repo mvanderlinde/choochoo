@@ -34,6 +34,7 @@ const CLEAR = 22;        // new track keeps at least this far from other track (
 const NEAR = 55;         // ...and, where it can, this far, rather than running along right beside it
 const GENTLE = 7;        // (the first few BENDS: the ones it'll use just to keep that bit further away)
 const SIGHT = 900;       // no line ends within this distance of the train (beyond the fog)
+const SQUEEZES = 8;      // how many times a line growing only to stay out of sight may squeeze through other track
 // extra curvature to try when the planned line is blocked (the last few are sharp, for when it's boxed in)
 const BENDS = [0, 0.002, -0.002, 0.004, -0.004, 0.006, -0.006, 0.009, -0.009, 0.012, -0.012];
 const V3 = THREE.Vector3;
@@ -114,8 +115,15 @@ export class TrackNetwork {
     const L = opts.station ? 260 : opts.depot ? 400 : opts.grand ? 2 * ramp + 320 : 170 + r() * 90;
     const k0 = opts.branch ? opts.branch * 0.0065 : node.curv;
     // each line has a preferred heading; branches push theirs apart so they fan out
-    const pref = node.pref + (opts.branch ? opts.branch * 0.7 : (r() - 0.5) * 0.3);
-    const k1 = THREE.MathUtils.clamp((r() * 2 - 1) * 0.0035 - 0.0035 * Math.sin(node.heading - pref), -0.005, 0.005);
+    let pref = node.pref + (opts.branch ? opts.branch * 0.7 : (r() - 0.5) * 0.3);
+    let k1 = THREE.MathUtils.clamp((r() * 2 - 1) * 0.0035 - 0.0035 * Math.sin(node.heading - pref), -0.005, 0.005);
+    if (opts.away) {
+      // (a line only growing to stay out of sight heads off away from the train, so it soon leaves sight,
+      // rather than curling round it; turning hard if it's heading back towards the train)
+      pref = Math.atan2(node.pos.x - opts.away.x, node.pos.z - opts.away.z);
+      const off = wrap(node.heading - pref);
+      k1 = Math.abs(off) > Math.PI / 2 ? -Math.sign(off || 1) * 0.008 : THREE.MathUtils.clamp(-0.012 * Math.sin(off), -0.008, 0.008);
+    }
     let curv;
     if (opts.branch) curv = (s) => (s < 120 ? mix(k0, 0, smooth(60, 120, s)) : mix(0, k1, smooth(120, L, s)));
     else if (opts.depot) curv = (s) => k0 * (1 - smooth(0, L * 0.15, s)) + k1 * smooth(L * 0.85, L, s); // long straight for the yard
@@ -344,8 +352,20 @@ export class TrackNetwork {
     return A;
   }
 
-  generateOuts(node) {
+  // inSight: just keeping a line from ending in view (it's not on the way anywhere the train can get to
+  // soon), so only plain track heading away from the train: no junctions or stations. And squeezed
+  // through other track only a few times (SQUEEZES). Otherwise a line that curls round near the train
+  // never leaves sight and grows on and on, every frame, into a tangle of crossing track.
+  generateOuts(node, inSight = false) {
     if (node.outs.length) return;
+    if (inSight) {
+      const squeezes = node.squeezes ?? 0;
+      const away = this.trainPos;
+      let e = this.makeEdge(node, { optional: true, away });
+      if (e) e.to.squeezes = squeezes;
+      else if (squeezes < SQUEEZES && (e = this.makeEdge(node, { away }))) e.to.squeezes = squeezes + 1;
+      return;
+    }
     // no junctions or stations in (or just after) a tunnel or on a bridge
     const ie = node.inEdge;
     // (nor down in a deep cutting, where a tunnel is about to start, or where the line has fallen behind
@@ -449,7 +469,7 @@ export class TrackNetwork {
       for (const e of [...this.edges]) {
         const n = e.to;
         if (n.outs.length || n.stuck || n.pos.distanceTo(this.trainPos) > SIGHT) continue;
-        this.generateOuts(n);
+        this.generateOuts(n, true);
         if (!n.outs.length) n.stuck = true; // (boxed in: don't keep trying)
         grew = true;
       }
