@@ -208,7 +208,7 @@ for (const list of grid.values()) for (let u = 0; u < list.length; u++) for (let
     if (switches.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 40)) continue;
   }
   if (p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1) continue;
-  if (A.pi === Bs.pi) { (window.spirals ??= []).push(Math.abs((A.a.y + A.b.y) / 2 - (Bs.a.y + Bs.b.y) / 2).toFixed(0) + ' m'); continue; }
+  if (A.pi === Bs.pi) { (window.spirals ??= []).push(Math.abs((A.a.y + A.b.y) / 2 - (Bs.a.y + Bs.b.y) / 2).toFixed(0) + ' m'); (window.spiralAt ??= []).push({ kind: polys[A.pi].kind, id: polys[A.pi].id, x: p.x, z: p.z }); continue; }
   crossings++;
   (window.crossList ??= []).push([polys[A.pi].kind, polys[A.pi].id, polys[Bs.pi].kind, polys[Bs.pi].id, p.x | 0, p.z | 0]);
   ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx(p.x), sz(p.z), 10, 0, 7); ctx.stroke();

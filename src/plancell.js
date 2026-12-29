@@ -8,6 +8,8 @@ export const CELL = 3000;        // the squares (m)
 const NEAR = 1000;               // (junctions this far round the square are worked out too: turning loops
                                  // keep clear of their neighbours', and those may be just over the edge)
 
+const routes = new Map();         // "seed|line id" -> its route, worked out already for another square
+
 export function planCell(seed, [ci, cj]) {
   const x0 = ci * CELL, z0 = cj * CELL, x1 = x0 + CELL, z1 = z0 + CELL;
   const plan = planArea(seed, x0 - NEAR, z0 - NEAR, x1 + NEAR, z1 + NEAR);
@@ -16,7 +18,20 @@ export function planCell(seed, [ci, cj]) {
   // route every line from a junction in or near the square
   const lines = new Set();
   for (const v of near) for (const l of v.lines) lines.add(l);
-  for (const l of lines) { const r = routeLine(l); l.route = r.ok ? r : null; }
+  for (const l of lines) {
+    // (a line's the same whichever square's plan it's in, so each is only routed once; a gentle
+    // junction's switch may have been lifted for it, so that's kept too)
+    const k = `${seed}|${l.id}`;
+    let c = routes.get(k);
+    if (!c) {
+      const r = routeLine(l);
+      c = { route: r.ok ? r : null, ys: [l.armP.y, l.armQ.y] };
+      if (routes.size > 3000) routes.clear();
+      routes.set(k, c);
+    }
+    [l.armP.y, l.armQ.y] = c.ys;
+    l.route = c.route;
+  }
   const routed = (a) => !!a.line?.route;
   // (a line cut off from everything else is left out, and so is one leading only to a turning loop
   // that would run into another, as in the viewer)

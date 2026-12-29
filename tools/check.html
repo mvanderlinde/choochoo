@@ -10,7 +10,7 @@ import { mountainness } from '../src/plan.js';
 const q = new URLSearchParams(location.search);
 const from = +(q.get('from') ?? 1), to = +(q.get('to') ?? 20), cells = q.get('cells') === 'all' ? [[-1,-1],[0,-1],[-1,0],[0,0]] : [[-1,-1],[0,-1],[-1,0],[0,0]];
 const faults = [];
-let len = 0;
+let len = 0, bridged = 0;
 for (let seed = from; seed <= to; seed++) {
   setClimateSeed(seed);
   const seen = new Set();
@@ -19,20 +19,27 @@ for (let seed = from; seed <= to; seed++) {
     const pieces = [...res.lines.map((l) => ({ id: l.id, pts: l.pts })), ...res.verts.flatMap((v) => v.curves.map((cv) => ({ id: `${v.id}${cv.summit ? '#summit' : cv.loop ? '#turn' : '#' + cv.from + '>' + cv.to}`, pts: cv.pts })))];
     for (const p of pieces) {
       if (seen.has(p.id)) continue; seen.add(p.id);
-      let run = 0, runHigh = 0, start = null;
+      let run = 0, runHigh = 0, start = null, brun = 0, bhigh = 0, bstart = null, wet = false, bmax = 0, bend = 0;
+      const bridgeEnd = () => { if (brun >= 30 && !wet) faults.push({ seed, kind: 'gentle bridge', id: p.id, len: Math.round(brun), high: +bhigh.toFixed(1), at: bstart.map(Math.round), hump: +(bmax - Math.max(bstart[1], bend)).toFixed(1) }); if (brun >= 30 && !wet) bridged += brun; brun = 0; bhigh = 0; wet = false; bmax = 0; };
       for (let i = 1; i < p.pts.length; i++) {
         const [x, y, z] = p.pts[i], [px, , pz] = p.pts[i - 1], d = Math.hypot(x - px, z - pz), n = naturalHeight(x, z);
         len += d;
         const gentle = mountainness(x, z) < 0.1;
         if (n - y > 10 && gentle) { if (!run) start = [x, y, z]; run += d; runHigh = Math.max(runHigh, n - y); }
         else { if (run >= 30 || runHigh > 30) faults.push({ seed, kind: 'gentle tunnel', id: p.id, len: Math.round(run), high: +runHigh.toFixed(1), at: start.map(Math.round) }); run = 0; runHigh = 0; }
+        // (a bridge over dry land in gentle country: not over a river, lake or the sea)
+        if (y - n > 6 && gentle) { if (!brun) bstart = [x, y, z]; brun += d; bmax = Math.max(bmax, y); bend = y; bhigh = Math.max(bhigh, y - n); if (n < WATER_Y + 0.3) wet = true; }
+        else bridgeEnd();
+        if (i === p.pts.length - 1) bridgeEnd();
         if (y < WATER_Y + 0.5 && n > y + 0.5) faults.push({ seed, kind: 'flooded cutting', id: p.id, y: +y.toFixed(1), n: +n.toFixed(1), at: [x, y, z].map(Math.round) });
       }
     }
   }
 }
 // (one line per piece and kind)
-const one = new Map(); for (const f of faults) { const k = f.seed + f.kind + f.id; if (!one.has(k)) one.set(k, f); }
+const one = new Map(); for (const f of faults) { const k = f.seed + f.kind + f.id + (f.kind === 'gentle bridge' ? f.at : ''); if (!one.has(k)) one.set(k, f); }
 window.faults = [...one.values()];
-document.getElementById('out').textContent = `seeds ${from}-${to}: ${(len / 1000).toFixed(0)} km\n` + window.faults.map((f) => JSON.stringify(f)).join('\n');
+const count = {}; for (const f of window.faults) count[f.kind] = (count[f.kind] ?? 0) + 1;
+window.summary = { km: Math.round(len / 1000), count, bridgedKm: +(bridged / 1000).toFixed(1) };
+document.getElementById('out').textContent = JSON.stringify(window.summary) + '\n' + window.faults.map((f) => JSON.stringify(f)).join('\n');
 </script>
