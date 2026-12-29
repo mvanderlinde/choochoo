@@ -10,7 +10,8 @@
 //   junctions are just a bend.
 // - Each line is routed over the land within its own strip (the kite between its two junctions and
 //   the two block centres either side): strips don't overlap, so routes can't cross. The route bends
-//   gently (trains can't turn sharply), winds to ease steep climbs, and keeps out of the sea.
+//   gently (trains can't turn sharply), winds to ease steep climbs, and keeps to the land where it
+//   can (but may bridge across a bay or inlet of the sea).
 import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp } from './heights.js';
 import { coastDistance, mountainCentre } from './biomes.js';
 
@@ -82,7 +83,7 @@ function delaunay(pts) {
 // Returns the junctions, lines and the curves through each junction within (x0, z0)-(x1, z1).
 // Everything is decided by the seed alone, so planning overlapping areas gives the same answer.
 export function planArea(seed, x0, z0, x1, z1) {
-  const pad = SPACING * 3.8;
+  const pad = SPACING * 4.8;
   const i0 = Math.floor((x0 - pad) / SPACING), i1 = Math.ceil((x1 + pad) / SPACING);
   const j0 = Math.floor((z0 - pad) / (SPACING * H)), j1 = Math.ceil((z1 + pad) / (SPACING * H));
   const sites = [];
@@ -95,7 +96,8 @@ export function planArea(seed, x0, z0, x1, z1) {
   for (const t of tris) {
     const keys = t.v.map((v) => v.key).sort();
     const v = { id: keys.join('/'), x: t.c.x, z: t.c.z, sites: t.v, lines: [] };
-    if (!inside(v, SPACING * 2.8)) continue;
+    if (!inside(v, SPACING * 3.8)) continue;
+    place(v);
     verts.set(v.id, v);
     for (let k = 0; k < 3; k++) {
       const a = t.v[k], b = t.v[(k + 1) % 3], id = [a.key, b.key].sort().join('|');
@@ -132,7 +134,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   // loop is inside the mountain's own block, so it can't run into any other track.)
   for (const M of sites) {
     // (only mountains whose whole neighbourhood is planned here, so every area agrees about them)
-    if (!M.mountain || !inside(M, SPACING * 1.4)) continue;
+    if (!M.mountain || !inside(M, SPACING * 2.6)) continue;
     const cands = [];
     for (const v of verts.values()) {
       if (!v.sites.includes(M) || v.lines.length !== 3 || v.sea) continue;
@@ -186,6 +188,33 @@ export const ground = (x, z) => Math.max(naturalHeight(x, z), WATER_Y + 2);
 function distSeg(x, z, a, b) {
   const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
   return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
+}
+
+// Where a junction goes: the middle of the circle through its three block centres, unless that's
+// out at sea (then the nearest dry land) or outside the triangle between them (then just inside it).
+// Anywhere inside that triangle, the lines round the blocks still can't overlap: each line's strip is
+// the two triangles from its junctions to the side between its two blocks.
+const EDGE_ROOM = 110; // (a junction keeps this far in from its triangle's sides)
+function place(v) {
+  const [a, b, c] = v.sites;
+  const room = (x, z) => Math.min(sideDist(x, z, a, b, c), sideDist(x, z, b, c, a), sideDist(x, z, c, a, b));
+  const ok = (x, z) => room(x, z) >= EDGE_ROOM;
+  if (ok(v.x, v.z) && !atSea(v.x, v.z, 220)) return;
+  let best = null, bestD = Infinity;
+  const N = 18;
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N - i; j++) {
+    const u = i / N, w = j / N, x = a.x + (b.x - a.x) * u + (c.x - a.x) * w, z = a.z + (b.z - a.z) * u + (c.z - a.z) * w;
+    if (!ok(x, z)) continue;
+    const d = Math.hypot(x - v.x, z - v.z);
+    if (d < bestD && !atSea(x, z, 220)) { bestD = d; best = { x, z }; }
+  }
+  if (best) { v.x = best.x; v.z = best.z; v.moved = true; }
+}
+// how far (x, z) is inside the triangle's side a-b (negative: outside), c being the third corner
+function sideDist(x, z, a, b, c) {
+  const ex = b.x - a.x, ez = b.z - a.z, n = Math.hypot(ex, ez);
+  const s = ((x - a.x) * ez - (z - a.z) * ex) / n, sc = ((c.x - a.x) * ez - (c.z - a.z) * ex) / n;
+  return Math.sign(sc) * s;
 }
 
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; }
@@ -387,7 +416,7 @@ export function routeLine(l, opts = {}) {
   };
   const loopArms = [P, Q].flatMap((E) => E.arms.filter((a) => a.loop).map((a) => ({ x: a.x, z: a.z, v: E })));
   const okPlace = (x, z) => {
-    if (!(inTri(x, z, P, Q, s1) || inTri(x, z, P, Q, s2))) return false;
+    if (!(inTri(x, z, P, s1, s2) || inTri(x, z, Q, s1, s2))) return false;
     for (const [a, b] of edgesK) if (distSeg(x, z, a, b) < MARGIN) return false;
     if (Math.hypot(x - P.x, z - P.z) < ARM - 1 || Math.hypot(x - Q.x, z - Q.z) < ARM - 1) return false;
     // (out of a mountain's summit loop's circle, and clear of the way in to it)
@@ -428,14 +457,13 @@ export function routeLine(l, opts = {}) {
     const dB = Math.hypot(B.x - n.x, B.z - n.z);
     if (dbg && dB < 260) { dbg.near++; if (Math.abs(Q.y - n.y) > G * dB) dbg.tooLow++; dbg.minDB = Math.min(dbg.minDB ?? 1e9, dB); }
     if (dB < 260 && (expanded % 3 === 0 || dB < 60) && Math.abs(Q.y - n.y) <= G * dB) {
-      const tail = bezier(n, n.h, B, goalH, 1 / 95, (x, z) => okPlace(x, z) && !height(x, z).sea);
+      const tail = bezier(n, n.h, B, goalH, 1 / 95, okPlace);
       if (tail) { found = n; found.tail = tail; break; }
     }
     for (const dt of TURN) {
       const h = n.h + dt, x = n.x + Math.sin(h) * STEP, z = n.z + Math.cos(h) * STEP;
       if (!okPlace(x, z)) { if (dbg) dbg.place++; continue; }
       const hh = height(x, z);
-      if (hh.sea) { if (dbg) dbg.sea++; continue; }
       // the line follows the land, as steeply as it may; where the land is steeper it cuts in (dev > 0)
       // or rides up on an embankment or bridge (dev < 0). Or it keeps climbing (or dropping) on its
       // own, away from the land, to meet the far junction's level.
@@ -448,6 +476,7 @@ export function routeLine(l, opts = {}) {
       c += STEP * 25 * Math.max(0, g - 0.06) ** 2;             // steep is fine, but not all the time
       c += STEP * (0.015 * Math.abs(dev) + 0.002 * Math.max(0, Math.abs(dev) - 20) ** 2); // only really deep cuttings or tall bridges: go round
       if (hh.n < WATER_Y + 0.3) c += STEP * 1.5;               // over a lake or river: a bridge
+      if (hh.sea) c += STEP * 2.5;                             // over the sea: a long bridge, so only across a bay
       const node = { x, z, h, y, dt, g: n.g + c, prev: n };
       open.push(node, node.g + W * heurY(x, z, y));
       }

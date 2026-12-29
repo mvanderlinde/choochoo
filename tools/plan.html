@@ -36,6 +36,7 @@
     <div><span style="background:#ff9f43"></span>12–18%</div>
     <div><span style="background:#ff4d4d"></span>over 18%</div>
     <div><span style="background:#fff"></span>junction curves</div>
+    <div><span style="background:#ffffff;outline:1px solid #888"></span>bridge over the sea (lines)</div>
     <div><span style="background:#5ad1ff"></span>summit loop round a mountain</div>
     <div><span style="background:#9b6bff"></span>tunnel (land 12 m+ above track)</div>
     <div>(or <a href="?color=height" id="hl" style="color:#8ab4f8">colour by height</a>: blue low, red/white 320 m+)</div>
@@ -92,7 +93,7 @@ for (const s of plan.sites) { ctx.beginPath(); ctx.arc(sx(s.x), sz(s.z), 3, 0, 7
 // route every line
 const polys = []; // { pts, kind, id }
 const per = [];
-let tRoute = 0, failed = 0, infeasible = 0, n = 0, high = 0, top = 0;
+let tRoute = 0, failed = 0, infeasible = 0, n = 0, high = 0, top = 0, seaRun = 0, seaTotal = 0, seaLongest = 0;
 const byHeight = q.get('color') === 'height';
 const hcol = (y) => { const t = Math.max(0, Math.min(1, y / 320)); return `hsl(${240 - 240 * t}, 90%, ${45 + 20 * t}%)`; };
 const colour = (g) => g < 0.06 ? '#7ee787' : g < 0.12 ? '#f2cc60' : g < 0.18 ? '#ff9f43' : '#ff4d4d';
@@ -125,14 +126,15 @@ for (const l of plan.lines) {
   }
   if (!r.feasible) infeasible++;
   polys.push({ pts: r.pts, kind: 'line', id: l.id });
-  let maxG = 0, tunnel = 0, minR = Infinity;
+  let maxG = 0, tunnel = 0, minR = Infinity; seaRun = 0;
   ctx.lineWidth = 2.5;
   for (let i = 1; i < r.pts.length; i++) {
     const a = r.pts[i - 1], b = r.pts[i], d = Math.max(0.5, Math.hypot(b.x - a.x, b.z - a.z)), g = Math.abs(b.y - a.y) / d;
     maxG = Math.max(maxG, g);
-    const under = naturalHeight(b.x, b.z) - b.y > 12;
+    const under = naturalHeight(b.x, b.z) - b.y > 12, overSea = atSea(b.x, b.z, 0);
     if (under) tunnel += d;
-    ctx.strokeStyle = byHeight ? hcol(b.y) : under ? '#9b6bff' : colour(g);
+    if (overSea) { seaRun += d; seaTotal += d; seaLongest = Math.max(seaLongest, seaRun); } else seaRun = 0;
+    ctx.strokeStyle = byHeight ? hcol(b.y) : overSea ? '#ffffff' : under ? '#9b6bff' : colour(g);
     high += b.y > 150 ? d : 0; top = Math.max(top, b.y);
     ctx.beginPath(); ctx.moveTo(sx(a.x), sz(a.z)); ctx.lineTo(sx(b.x), sz(b.z)); ctx.stroke();
     if (i > 1) minR = Math.min(minR, radius(r.pts[i - 2], a, b));
@@ -146,7 +148,7 @@ for (const v of plan.verts) {
   const deg = v.arms.filter(live).length;
   if (deg === 3) wyes++; else if (deg === 2) bends++; else if (deg === 1) loops++;
   for (const c of junctionCurves(v, live)) {
-    if (c.loop && c.pts.some((p) => atSea(p.x, p.z))) loopSea++;
+    if (c.loop && c.pts.some((p) => atSea(p.x, p.z, 0))) loopSea++;
     if (c.summit && c.failed) { summitInfo.push('none: ' + c.failed); continue; }
     if (c.summit) { summits++; let tl = 0, tun = 0, mr = Infinity, steep = 0; for (let i = 1; i < c.pts.length; i++) { const d = Math.hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].z - c.pts[i - 1].z); tl += d; if (naturalHeight(c.pts[i].x, c.pts[i].z) - c.pts[i].y > 12) tun += d; if (i > 1) mr = Math.min(mr, radius(c.pts[i - 2], c.pts[i - 1], c.pts[i])); steep = Math.max(steep, Math.abs(c.pts[i].y - c.pts[i - 1].y) / Math.max(0.5, d)); } summitInfo.push(`${(tl / 1000).toFixed(1)} km, ${Math.min(...c.pts.map((p) => p.y)).toFixed(0)}–${Math.max(...c.pts.map((p) => p.y)).toFixed(0)} m up (ledge ${c.target.toFixed(0)} m), ${(tun / tl * 100).toFixed(0)}% tunnel, tightest ${mr.toFixed(0)} m, steepest ${(steep * 100).toFixed(0)}%`); }
     polys.push({ pts: c.pts, kind: c.summit ? 'summit' : c.loop ? 'turnloop' : 'curve', id: v.id });
@@ -234,7 +236,9 @@ const steep = per.filter((p) => p.maxG > 0.12).length;
 const rows = [
   ['Area', `${km} × ${km} km, seed ${seed}`],
   ['Junctions (wyes / bends / turning loops)', `${wyes} / ${bends} / ${loops}`],
-  ['Turning loops that run into the sea', loopSea, loopSea ? 'bad' : 'good'],
+  ['Junctions moved off the sea or into their triangle', plan.verts.filter((v) => v.moved).length],
+  ['Turning loops reaching out over the sea (on a bridge)', loopSea],
+  ['Line track on bridges over the sea (total / longest)', `${(seaTotal / 1000).toFixed(2)} km / ${seaLongest.toFixed(0)} m`],
   ['Lines routed', `${per.length}`],
   ['Lines that couldn\'t be routed', failed, failed ? 'bad' : 'good'],
   ['Track crossings', crossings, crossings ? 'bad' : 'good'],
