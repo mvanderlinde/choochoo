@@ -1,0 +1,38 @@
+# Planned tracks
+
+The railway can be planned for the whole world up front from the seed (`src/plan.js`), instead of
+grown out from the train piece by piece (`src/tracks.js`). Planned lines can't cross.
+
+- **See it from above:** `tools/plan.html?seed=3&km=12` (add `&color=height` to colour track by height).
+  The panel on the right measures crossings, failed lines, grades, tunnels, summit loops and more.
+- **Ride it:** add `?tracks=planned` to the game's address (work in progress).
+
+## How it works
+
+- Block centres sit on a jittered hexagonal grid. The lines run along the borders between blocks
+  (a Voronoi diagram), so they never cross. Where three blocks meet there's a wye junction: from any
+  line coming in, the train can go left or right.
+- Each line is routed over the land inside its own strip (the two triangles from its junctions to the
+  side between its two blocks) by a hybrid A* search: gentle curves, steady grades (up to 14% in gentle
+  country, 18% in the mountains), going round hills rather than through them.
+- Junctions keep 260 m inside their triangles (so no line is too short), off the sea, and at most
+  25 m above or below their own ground. Their heights are evened out so every line can make its climb.
+- Each mountain is the middle of its own block. One junction on the line round it has a summit loop:
+  a line that climbs onto the mountainside and runs right round below the peaks, and back down.
+- Lines may bridge across bays of the sea. Lines near the sea keep just behind the beach. A line with
+  nowhere to go ends in a turning loop.
+
+## Known issues (accepted for now)
+
+Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each.
+
+- **A few mountains get no summit loop** (2 of 28). One has its twin's peaks in the way on one side (a
+  loop round both would need ~1.2 km of clear room; there's ~0.7 km). One has a ring junction only
+  628 m from its summit, leaving too narrow a band on the shoulder. Each would be 45%+ tunnel.
+- **Summit loops are 0-22% tunnel** (most under 15%).
+- **Mountain lines tunnel more than gentle country**: 5-7% of all track is in tunnel, nearly all of it
+  in the mountains (gentle country is under 1%).
+- **A few lines are left out where the mountainside is too steep** (0-1 per area): their junctions are
+  too far apart in height to climb even winding. Their junctions become bends or get turning loops.
+- **Routing speed**: nearly every line takes under 50 ms, but about 1 in 70 takes up to ~1.6 s, and
+  planning a 12 km area takes ~0.4-0.5 s. In the game this has to run in the background.
