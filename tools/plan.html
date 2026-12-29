@@ -93,6 +93,7 @@ for (const s of plan.sites) { ctx.beginPath(); ctx.arc(sx(s.x), sz(s.z), 3, 0, 7
 // route every line
 const polys = []; // { pts, kind, id }
 const per = [];
+let tooSteep = 0;
 let lowLen = 0, lowSteep = 0, lowTun = 0, bumps = 0, beach = 0;
 let tRoute = 0, failed = 0, infeasible = 0, n = 0, high = 0, top = 0, seaRun = 0, seaTotal = 0, seaLongest = 0;
 const byHeight = q.get('color') === 'height';
@@ -116,6 +117,7 @@ for (const l of plan.lines) {
   const r = l.r;
   if (l.cutOff) continue;
   if (!r.ok) {
+    if (r.tooSteep) { tooSteep++; continue; }
     failed++; (window.fails ??= []).push({ l, r });
     ctx.strokeStyle = 'rgba(255,0,255,0.5)'; ctx.lineWidth = 1;
     ctx.beginPath(); r.kite.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sz(p.z)) : ctx.moveTo(sx(p.x), sz(p.z))); ctx.closePath(); ctx.stroke();
@@ -252,6 +254,7 @@ const rows = [
   ['Line track on bridges over the sea (total / longest)', `${(seaTotal / 1000).toFixed(2)} km / ${seaLongest.toFixed(0)} m`],
   ['Lines routed', `${per.length}`],
   ['Lines that couldn\'t be routed', failed, failed ? 'bad' : 'good'],
+  ['Lines left out where the mountainside is too steep', tooSteep],
   ['Lines that needed the tunnel-allowed second try', plan.lines.filter((l) => l.route?.relaxed).length],
   ['Track crossings', crossings, crossings ? 'bad' : 'good'],
   ['Lines left out as cut off from the rest', cutOff],

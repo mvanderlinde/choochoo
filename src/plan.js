@@ -22,6 +22,7 @@ const DROP = 0.15;             // chance a line is left out (at most one at each
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
 export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
+const JUNCTION_LIFT = 25;    // (a junction is at most this far above or below its own ground)
 const LOW_GRADE = 0.14;        // ...and in gentle country, where it runs smooth and steady
 const STEP = 16;               // route step (m)
 const TURN = [-0.16, -0.08, 0, 0.08, 0.16]; // heading changes per step (at most: a 100 m radius)
@@ -176,14 +177,20 @@ export function planArea(seed, x0, z0, x1, z1) {
       let a = toM;
       if (keep.length === 2) { const mid = keep[0] + wrap(keep[1] - keep[0]) / 2; a = Math.abs(wrap(mid - toM)) < Math.PI / 2 ? mid : wrap(mid + Math.PI); }
       const A = { x: c.v.x + Math.sin(a) * len, z: c.v.z + Math.cos(a) * len, a, len };
-      const g0 = groundAround(c.v), vy = Math.max(g0, Math.min(g0 + 60, ground(A.x, A.z) - 5));
+      const g0 = groundAround(c.v), vy = Math.max(g0, Math.min(g0 + JUNCTION_LIFT, ground(A.x, A.z) - 5));
       A.y = vy + loopRise(vy, A);
       const loop = summitLoop({ y: vy }, A, M);
       c.tunnel = loop.failed ? 1 : buried(loop.pts);
-      c.gap = c.tunnel - (c.bend ? 0.03 : 0);
+      // (and whose lines round the mountain can climb to it from their other ends)
+      const steep = c.v.lines.filter((l) => l !== c.out).some((l) => {
+        const o = l.p === c.v ? l.q : l.p, run = Math.hypot(o.x - c.v.x, o.z - c.v.z) - 2 * ARM;
+        return Math.abs(vy - groundAround(o)) - 2 * JUNCTION_LIFT > 0.7 * MAX_GRADE * run;
+      });
+      c.gap = c.tunnel - (c.bend ? 0.03 : 0) + (steep ? 2 : 0);
     }
     M.reserve = undefined;
     const bestC = cands.reduce((a, b) => (b.gap < a.gap ? b : a));
+    if (bestC.gap >= 2) { M.noLoop = 'its junctions are too steep from their neighbours'; continue; }
     if (bestC.tunnel > 0.25) { M.noLoop = `too buried (best ${(bestC.tunnel * 100).toFixed(0)}% tunnel)`; continue; }
     const { v, out, o } = bestC;
     if (out) {
@@ -208,7 +215,7 @@ export function planArea(seed, x0, z0, x1, z1) {
     // mountainside, but not far above its own ground: the lines to it have to get up there too)
     if (v.summit) {
       const M = v.summit, d = Math.hypot(M.x - v.x, M.z - v.z), k = Math.max(90, d - (M.reserve - 20)) / d;
-      v.y = Math.max(v.y, Math.min(v.y + 60, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5));
+      v.y = Math.max(v.y, Math.min(v.y + JUNCTION_LIFT, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5));
     }
   };
   const armsOf = (v) => {
@@ -266,7 +273,11 @@ export function planArea(seed, x0, z0, x1, z1) {
       if (over <= 0) continue;
       // (a summit-loop junction stays put: its loop's already laid from its height)
       const fp = l.p.loopCurve ? 0 : l.q.loopCurve ? 1 : 0.5, k = Math.sign(dy) * over;
-      l.p.y += k * fp; l.q.y -= k * (1 - fp);
+      // (but never more than JUNCTION_LIFT above or below its own ground: no junctions on towering
+      // embankments or buried in hills; where that's not enough, the line winds to make the climb)
+      const clampY = (v, y) => (v.y0 === undefined ? y : Math.min(v.y0 + JUNCTION_LIFT, Math.max(v.y0 - JUNCTION_LIFT, y)));
+      if (!l.p.loopCurve) l.p.y = clampY(l.p, l.p.y + k * fp);
+      if (!l.q.loopCurve) l.q.y = clampY(l.q, l.q.y - k * (1 - fp));
     }
   }
   }
@@ -557,12 +568,18 @@ function fitHeights(pts, y0, y1) {
 export function routeLine(l, opts = {}) {
   // (if there's no way that keeps out of tunnels and deep cuttings, then one that doesn't)
   const r = searchLine(l, opts);
-  if (r.ok || opts.why || opts.relaxed) return r;
+  if (r.ok || r.tooSteep || opts.why || opts.relaxed) return r;
   const r2 = searchLine(l, { ...opts, relaxed: true });
   if (r2.ok) r2.relaxed = true;
   return r2.ok ? r2 : r;
 }
 function searchLine(l, opts = {}) {
+  // (a line between junctions further apart in height than it could climb even winding to nearly twice
+  // its length: the mountainside's too steep there, so it's left out)
+  if (!opts.why) {
+    const run = Math.hypot(l.armQ.x - l.armP.x, l.armQ.z - l.armP.z), G = 0.9 * mix(LOW_GRADE, MAX_GRADE, Math.min(mountainness(l.p.x, l.p.z), mountainness(l.q.x, l.q.z)));
+    if (Math.abs(l.q.y - l.p.y) > G * run * 1.8) return { ok: false, tooSteep: true, expanded: 0, trail: [], kite: [l.p, l.sides[0], l.q, l.sides[1]] };
+  }
   const A = l.armP, B = l.armQ;
   const [s1, s2] = l.sides, P = l.p, Q = l.q;
   const goalH = wrap(B.a + Math.PI);
