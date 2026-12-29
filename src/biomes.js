@@ -21,8 +21,10 @@ export function setBiomeSeed(s) { seed = s; cells.clear(); }
 export function setStartBiome(b) { if (BIOMES.includes(b)) { startBiome = b; cells.clear(); } }
 
 function cell(i, j) {
-  const key = i * 73856093 ^ j * 19349663;
-  let c = cells.get(key);
+  // (cached by its exact place: key, its dice, is the same for some pairs of regions, such as (1, 1)
+  // and (-1, -1), so caching by that would hand one of them the other's region)
+  const id = `${i},${j}`, key = i * 73856093 ^ j * 19349663;
+  let c = cells.get(id);
   if (c) return c;
   const r = mulberry32((key ^ (seed * 2654435761)) >>> 0);
   r(); r();
@@ -55,7 +57,7 @@ function cell(i, j) {
   // ocean: a point on the coast (normally the middle of the region)
   c.ox = shore === null ? c.x : 160 * Math.cos(shore); c.oz = shore === null ? c.z : 0;
   if (cells.size > 5000) cells.clear();
-  cells.set(key, c);
+  cells.set(id, c);
   return c;
 }
 
