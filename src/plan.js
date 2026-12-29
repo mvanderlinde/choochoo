@@ -13,7 +13,7 @@
 //   gently (trains can't turn sharply), winds to ease steep climbs, and keeps to the land where it
 //   can (but may bridge across a bay or inlet of the sea).
 import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp, mountainMask, smooth, mix } from './heights.js';
-import { coastDistance, mountainCentre } from './biomes.js';
+import { coastDistance, mountainCentres } from './biomes.js';
 
 export const SPACING = 1400;   // between block centres (m)
 const JITTER = 0.15;           // how far block centres wander off the grid (fraction of SPACING)
@@ -32,6 +32,14 @@ const hash = (seed, i, j, k = 0) => mulberry32(((i * 73856093) ^ (j * 19349663) 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // ---------- block centres and the Delaunay triangulation between them ----------
+// The nearest mountain to (x, z) that has a block of its own. Two mountains close together are one
+// massif with two summits: only one of them (the one further west) gets the block and its loop.
+const TWIN = 1600;
+function mainMountain(x, z) {
+  const main = (m) => !mountainCentres(m.x, m.z).some((o) => o.d > 1 && o.d < TWIN && (o.x < m.x || (o.x === m.x && o.z < m.z)));
+  const ms = mountainCentres(x, z).filter(main).sort((a, b) => a.d - b.d);
+  return ms[0] ?? { x: 0, z: 0, d: Infinity };
+}
 // (the grid point nearest (x, z))
 const latticeOf = (x, z) => { const j = Math.round(z / (SPACING * H)); return [Math.round(x / SPACING - 0.5 * (j & 1)), j]; };
 function site(seed, i, j) {
@@ -39,7 +47,7 @@ function site(seed, i, j) {
   const x = (i + 0.5 * (j & 1)) * SPACING, z = j * SPACING * H;
   // A mountain is the middle of a block of its own, so the line round that block runs round the
   // mountain's high shoulder, just below the summits, and the lines out from it climb up the mountainside.
-  const m = mountainCentre(x, z);
+  const m = mainMountain(x, z);
   let px = x + (r() * 2 - 1) * JITTER * SPACING, pz = z + (r() * 2 - 1) * JITTER * SPACING * H;
   if (m.d < SPACING * 2.2) {
     const [mi, mj] = latticeOf(m.x, m.z);
@@ -139,23 +147,50 @@ export function planArea(seed, x0, z0, x1, z1) {
   for (const M of sites) {
     // (only mountains whose whole neighbourhood is planned here, so every area agrees about them)
     if (!M.mountain || !inside(M, SPACING * 2.6)) continue;
+    // (best, a bend on the line round it: the loop's its third way, so it becomes a junction; or else a
+    // junction whose line out from the mountain it takes the place of)
     const cands = [];
     for (const v of verts.values()) {
-      if (!v.sites.includes(M) || v.lines.length !== 3 || v.sea) continue;
+      if (!v.sites.includes(M) || v.sea) continue;
       if (Math.hypot(v.x - M.x, v.z - M.z) < SUMMIT_C + 120) continue;
+      if (v.lines.length === 2) { cands.push({ v, bend: true, roll: v.lines[0].roll - 2 }); continue; }
+      if (v.lines.length !== 3) continue;
       const out = v.lines.find((l) => !l.sides.includes(M)), o = out && (out.p === v ? out.q : out.p);
-      if (out && o.lines.length === 3) cands.push({ v, out, o });
+      if (out && o.lines.length === 3) cands.push({ v, out, o, roll: out.roll });
     }
-    if (!cands.length) continue;
     // a circle round the mountain is kept for its summit loop: the lines round the mountain keep out
     // of it (if there's room for a loop at all: not if another mountain's too close)
-    const cell = [...verts.values()].filter((w) => w.sites.includes(M)).sort((a, b) => Math.atan2(a.x - M.x, a.z - M.z) - Math.atan2(b.x - M.x, b.z - M.z));
+    const cell = [...verts.values()].filter((w) => w.sites.includes(M) && !w.sea).sort((a, b) => Math.atan2(a.x - M.x, a.z - M.z) - Math.atan2(b.x - M.x, b.z - M.z));
     const reserve = Math.min(...cell.map((a, k) => distSeg(M.x, M.z, a, cell[(k + 1) % cell.length]))) - 60;
+    M.why = { reserve, cell: cell.map((w) => [Math.hypot(w.x - M.x, w.z - M.z) | 0, w.lines.length]), cands: cands.map((c) => [Math.hypot(c.v.x - M.x, c.v.z - M.z) | 0, c.bend ? 'bend' : 'out']) };
     if (reserve - MARGIN < SUMMIT_RMIN) { M.noLoop = 'no room'; continue; }
-    const { v, out, o } = cands.reduce((a, b) => (b.out.roll < a.out.roll ? b : a));
-    out.dropped = true;
-    v.lines = v.lines.filter((l) => l !== out); o.lines = o.lines.filter((l) => l !== out);
-    v.summit = M; v.summitOut = { out, o };
+    if (!cands.length) { M.noLoop = 'no junction for it'; continue; }
+    // (the one whose loop is least buried in the mountain: try a loop from each; none if even the best
+    // would be in tunnel for more than a quarter of the way)
+    M.reserve = reserve;
+    for (const c of cands) {
+      // (laid as it would be: its branch heads into the gap between the two lines round the mountain)
+      const d = Math.hypot(c.v.x - M.x, c.v.z - M.z), len = Math.max(90, d - (reserve - 20));
+      const keep = c.v.lines.filter((l) => l !== c.out).map((l) => { const o = l.p === c.v ? l.q : l.p; return Math.atan2(o.x - c.v.x, o.z - c.v.z); });
+      const toM = Math.atan2(M.x - c.v.x, M.z - c.v.z);
+      let a = toM;
+      if (keep.length === 2) { const mid = keep[0] + wrap(keep[1] - keep[0]) / 2; a = Math.abs(wrap(mid - toM)) < Math.PI / 2 ? mid : wrap(mid + Math.PI); }
+      const A = { x: c.v.x + Math.sin(a) * len, z: c.v.z + Math.cos(a) * len, a, len };
+      const g0 = groundAround(c.v), vy = Math.max(g0, Math.min(g0 + 60, ground(A.x, A.z) - 5));
+      A.y = vy + loopRise(vy, A);
+      const loop = summitLoop({ y: vy }, A, M);
+      c.tunnel = loop.failed ? 1 : buried(loop.pts);
+      c.gap = c.tunnel - (c.bend ? 0.03 : 0);
+    }
+    M.reserve = undefined;
+    const bestC = cands.reduce((a, b) => (b.gap < a.gap ? b : a));
+    if (bestC.tunnel > 0.25) { M.noLoop = `too buried (best ${(bestC.tunnel * 100).toFixed(0)}% tunnel)`; continue; }
+    const { v, out, o } = bestC;
+    if (out) {
+      out.dropped = true;
+      v.lines = v.lines.filter((l) => l !== out); o.lines = o.lines.filter((l) => l !== out);
+    }
+    v.summit = M; v.summitOut = out ? { out, o } : null;
     M.cell = cell; M.reserve = reserve;
   }
   lines = lines.filter((l) => !l.dropped);
@@ -168,9 +203,7 @@ export function planArea(seed, x0, z0, x1, z1) {
     v.arms = armsOf(v);
   };
   const setY = (v) => {
-    let sum = 0, cnt = 0;
-    for (const r of [0, ARM * 0.5, ARM]) for (let k = 0; k < (r ? 6 : 1); k++) { sum += ground(v.x + Math.sin(k * 1.047) * r, v.z + Math.cos(k * 1.047) * r); cnt++; }
-    v.y = v.y0 = sum / cnt;
+    v.y = v.y0 = groundAround(v);
     // (a mountain's summit-loop junction sits partway up towards where the loop heads onto the
     // mountainside, but not far above its own ground: the lines to it have to get up there too)
     if (v.summit) {
@@ -214,6 +247,8 @@ export function planArea(seed, x0, z0, x1, z1) {
     for (const arm of arms) {
       arm.x = v.x + Math.sin(arm.a) * arm.len; arm.z = v.z + Math.cos(arm.a) * arm.len;
       if (arm.line) (arm.line.p === v ? (arm.line.armP = arm) : (arm.line.armQ = arm));
+      // (the curves into a summit loop's branch climb on up towards the mountainside)
+      if (arm.loop) arm.y = v.y + loopRise(v.y, arm);
     }
     return arms;
   };
@@ -242,10 +277,14 @@ export function planArea(seed, x0, z0, x1, z1) {
     if (!v.summit) continue;
     const lp = v.arms.find((a) => a.loop), loop = summitLoop(v, lp, v.summit);
     if (!loop.failed) { v.loopCurve = loop; continue; }
-    const M = v.summit, { out, o } = v.summitOut;
+    const M = v.summit;
     M.noLoop = loop.failed; M.reserve = undefined; v.summit = null;
-    out.dropped = false; lines.push(out); v.lines.push(out); o.lines.push(out);
-    makeArms(v, true); makeArms(o, true);
+    if (v.summitOut) {
+      const { out, o } = v.summitOut;
+      out.dropped = false; lines.push(out); v.lines.push(out); o.lines.push(out);
+      makeArms(o, true);
+    }
+    makeArms(v, true);
   }
   relax();
   return { allLines, verts: [...verts.values()].filter((v) => inside(v, 0)), allVerts: verts, lines: lines.filter((l) => inside(l.p, 0) || inside(l.q, 0)), sites };
@@ -268,6 +307,27 @@ export const mountainness = (x, z) => smooth(0.1, 0.5, Math.max(mountainMask(x, 
 
 // the height the line would like to be at: the lie of the land, but not down in the water
 export const ground = (x, z) => Math.max(naturalHeight(x, z), WATER_Y + 2);
+
+// How much the curves into a summit loop's branch climb (towards the mountainside there, at up to 15%
+// over the branch's length)
+function loopRise(y, arm) {
+  return Math.min(Math.max(0, ground(arm.x, arm.z) - 5 - y), 0.15 * arm.len);
+}
+// the average height of the ground round a junction (its level)
+function groundAround(v) {
+  let sum = 0, cnt = 0;
+  for (const r of [0, ARM * 0.5, ARM]) for (let k = 0; k < (r ? 6 : 1); k++) { sum += ground(v.x + Math.sin(k * 1.047) * r, v.z + Math.cos(k * 1.047) * r); cnt++; }
+  return sum / cnt;
+}
+// how much of a line of points is in tunnel (the land 12 m or more above it)
+export function buried(pts) {
+  let all = 0, tun = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    all += d; if (naturalHeight(pts[i].x, pts[i].z) - pts[i].y > 12) tun += d;
+  }
+  return all ? tun / all : 0;
+}
 
 function distSeg(x, z, a, b) {
   const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
@@ -388,7 +448,7 @@ export function junctionCurves(v, live = () => true) {
     for (let i = 0; i <= 24; i++) {
       const t = i / 24, s = 1 - t;
       pts.push({ x: s * s * s * p0.x + 3 * s * s * t * p1.x + 3 * s * t * t * p2.x + t * t * t * p3.x,
-        z: s * s * s * p0.z + 3 * s * s * t * p1.z + 3 * s * t * t * p2.z + t * t * t * p3.z, y: v.y });
+        z: s * s * s * p0.z + 3 * s * s * t * p1.z + 3 * s * t * t * p2.z + t * t * t * p3.z, y: mix(A.y ?? v.y, B.y ?? v.y, t) });
     }
     out.push({ from: A, to: B, pts, radius: R, v });
   }
@@ -428,42 +488,47 @@ function summitLoop(v, A, M) {
   if (Math.min(...rmax) < RMIN) return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: 'no room' };
   const g = (th, r) => ground(M.x + Math.sin(th) * r, M.z + Math.cos(th) * r);
   const prof = ths.map((th, k) => { const out = []; for (let rr = RMIN; rr <= rmax[k]; rr += 10) out.push([rr, g(th, rr)]); return out; });
-  // It climbs from the switch up to the ledge gradually, round the mountain both ways: a ramp up the
-  // mountainside. In each direction round, it's as far out or in as puts it where the land is about
-  // as high as the line. The ledge is as high as it can be while that works nearly all the way round.
-  const G = MAX_GRADE * 0.8;
-  const smoothR = (r) => {
-    for (let pass = 0; pass < 6; pass++) r = r.map((_, k) => Math.min(rmax[k], (r[(k + N - 2) % N] + 2 * r[(k + N - 1) % N] + 3 * r[k] + 2 * r[(k + 1) % N] + r[(k + 2) % N]) / 9));
-    return r;
-  };
-  const plan = (target) => {
-    const want = ths.map((th, k) => Math.min(target, v.y + G * 520 * Math.min(k, N - k) * (2 * Math.PI / N)));
-    const r = smoothR(prof.map((pr, k) => {
-      let best = pr[pr.length - 1][0], bestE = Infinity;
-      for (const [rr, h] of pr) { const e = Math.abs(h - want[k]); if (e < bestE) { bestE = e; best = rr; } }
-      return best;
-    }));
-    // (how much of the way round the smoothed line is where the land is about as high as it)
-    let fit = 0;
-    r.forEach((rr, k) => { if (Math.abs(g(ths[k], rr) - want[k]) < 12) fit++; });
-    return { r, fit: fit / N, target };
-  };
-  let choice = null;
-  for (let target = v.y + 300; target >= v.y + 20; target -= 10) { const c = plan(target); if (!choice || c.fit > choice.fit + 0.05) choice = c; if (c.fit >= 0.8) { choice = c; break; } }
-  if (choice.fit < 0.4) return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: `too rugged (${(choice.fit * 100).toFixed(0)}% fits)` };
-  const r = choice.r, target = choice.target;
+  // How far out it runs at each step round: chosen for the whole way round at once (dynamic
+  // programming over the steps and the distances out), so that it keeps to the surface of the
+  // mountainside, climbing or dropping no more steeply than it may, bending gently, as high up as it
+  // can get, and starting and ending about level with its junction.
+  const G = MAX_GRADE * 0.85, dth = (2 * Math.PI) / N, R = prof[0].length, MAXDR = 30;
+  const y0 = A.y ?? v.y;
+  let cost = prof[0].map(([, h]) => 3 * Math.abs(h - y0)), from = [];
+  for (let k = 1; k < N; k++) {
+    const next = new Array(R).fill(Infinity), back = new Array(R).fill(-1);
+    for (let j = 0; j < R; j++) {
+      const [rj, hj] = prof[k][j];
+      for (let i = 0; i < R; i++) {
+        const [ri, hi] = prof[k - 1][i];
+        if (Math.abs(rj - ri) > MAXDR || cost[i] === Infinity) continue;
+        const arc = ((ri + rj) / 2) * dth, gr = Math.abs(hj - hi) / arc;
+        const c = cost[i] + arc + (gr > G ? 400 * (gr - G) * arc : 0) + 0.5 * Math.abs(rj - ri) - 0.15 * (hj - y0) * arc / 30;
+        if (c < next[j]) { next[j] = c; back[j] = i; }
+      }
+    }
+    from.push(back); cost = next;
+  }
+  let j = 0;
+  cost = cost.map((c, i) => c + 3 * Math.abs(prof[N - 1][i][1] - y0));
+  for (let i = 1; i < R; i++) if (cost[i] < cost[j]) j = i;
+  const pick = new Array(N);
+  for (let k = N - 1; k >= 0; k--) { pick[k] = j; if (k) j = from[k - 1][j]; }
+  let r = pick.map((i, k) => prof[k][i][0]);
+  for (let pass = 0; pass < 2; pass++) r = r.map((_, k) => (k === 0 || k === N - 1 ? r[k] : (r[k - 1] + 2 * r[k] + r[k + 1]) / 4));
+  const target = Math.max(...pick.map((i, k) => prof[k][i][1]));
   const at = (k) => ({ x: M.x + Math.sin(ths[k]) * r[k], z: M.z + Math.cos(ths[k]) * r[k] });
   const head = (k) => { const p = at((k + N - 1) % N), q = at((k + 1) % N); return Math.atan2(q.x - p.x, q.z - p.z); };
   // the legs: from the switch round onto the ledge, and back
   for (let skip = 4; skip < N / 3; skip++) {
     const k0 = skip, k1 = N - skip;
-    const legIn = bezier(A, A.a, at(k0), head(k0), 1 / 90, () => true);
-    const legOut = bezier(at(k1), head(k1), A, A.a + Math.PI, 1 / 90, () => true);
+    const legIn = bezier(A, A.a, at(k0), head(k0), 1 / 75, () => true);
+    const legOut = bezier(at(k1), head(k1), A, A.a + Math.PI, 1 / 75, () => true);
     if (!legIn || !legOut) continue;
     const pts = [{ x: A.x, z: A.z }, ...legIn];
     for (let k = k0 + 1; k < k1; k++) pts.push(at(k));
     pts.push(at(k1), ...legOut);
-    fitHeights(pts, v.y, v.y);
+    fitHeights(pts, y0, y0);
     return { from: A, to: A, pts, v, loop: true, summit: true, target };
   }
   return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: 'legs' };

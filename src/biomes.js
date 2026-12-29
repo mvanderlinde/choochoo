@@ -101,6 +101,15 @@ export function mountainCentre(x, z) {
   return best;
 }
 export const mountainCentreDistance = (x, z) => mountainCentre(x, z).d;
+// the middles of all the mountain regions round (x, z) (within two regions)
+export function mountainCentres(x, z) {
+  const ci = Math.round(x / CELL), cj = Math.round(z / CELL), out = [];
+  for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) {
+    const c = cell(ci + di, cj + dj);
+    if (c.biome === 'mountain') out.push({ x: c.x, z: c.z, d: Math.hypot(x - c.x, z - c.z) });
+  }
+  return out;
+}
 
 // Ocean regions: signed distance from the coastline (negative = land, positive = sea).
 export function coastDistance(c, x, z) {
