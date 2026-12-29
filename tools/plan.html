@@ -152,7 +152,7 @@ for (const l of plan.lines) {
   per.push({ id: l.id, length: r.length, maxG, tunnel, minR, expanded: r.expanded, ms: l.ms });
 }
 // junction curves
-let minArcR = Infinity, wyes = 0, bends = 0, loops = 0, loopSea = 0, summits = 0; const summitInfo = [];
+let minArcR = Infinity, wyes = 0, bends = 0, loops = 0, loopSea = 0, summits = 0; const summitInfo = [], summitSites = new Set();
 const live = (a) => a.loop || a.line.route;
 for (const v of plan.verts) {
   const deg = v.arms.filter(live).length;
@@ -160,7 +160,7 @@ for (const v of plan.verts) {
   for (const c of junctionCurves(v, live)) {
     if (c.loop && c.pts.some((p) => seaAt(p.x, p.z))) loopSea++;
     if (c.summit && c.failed) { summitInfo.push('none: ' + c.failed); continue; }
-    if (c.summit) { summits++; let tl = 0, tun = 0, mr = Infinity, steep = 0; for (let i = 1; i < c.pts.length; i++) { const d = Math.hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].z - c.pts[i - 1].z); tl += d; if (naturalHeight(c.pts[i].x, c.pts[i].z) - c.pts[i].y > 12) tun += d; if (i > 1) mr = Math.min(mr, radius(c.pts[i - 2], c.pts[i - 1], c.pts[i])); steep = Math.max(steep, Math.abs(c.pts[i].y - c.pts[i - 1].y) / Math.max(0.5, d)); } summitInfo.push(`${(tl / 1000).toFixed(1)} km, ${Math.min(...c.pts.map((p) => p.y)).toFixed(0)}–${Math.max(...c.pts.map((p) => p.y)).toFixed(0)} m up (ledge ${c.target.toFixed(0)} m), ${(tun / tl * 100).toFixed(0)}% tunnel, tightest ${mr.toFixed(0)} m, steepest ${(steep * 100).toFixed(0)}%`); }
+    if (c.summit) { summits++; summitSites.add(v.summit); let tl = 0, tun = 0, mr = Infinity, steep = 0; for (let i = 1; i < c.pts.length; i++) { const d = Math.hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].z - c.pts[i - 1].z); tl += d; if (naturalHeight(c.pts[i].x, c.pts[i].z) - c.pts[i].y > 12) tun += d; if (i > 1) mr = Math.min(mr, radius(c.pts[i - 2], c.pts[i - 1], c.pts[i])); steep = Math.max(steep, Math.abs(c.pts[i].y - c.pts[i - 1].y) / Math.max(0.5, d)); } summitInfo.push(`${(tl / 1000).toFixed(1)} km, ${Math.min(...c.pts.map((p) => p.y)).toFixed(0)}–${Math.max(...c.pts.map((p) => p.y)).toFixed(0)} m up (ledge ${c.target.toFixed(0)} m), ${(tun / tl * 100).toFixed(0)}% tunnel, tightest ${mr.toFixed(0)} m, steepest ${(steep * 100).toFixed(0)}%`); }
     polys.push({ pts: c.pts, kind: c.summit ? 'summit' : c.loop ? 'turnloop' : 'curve', id: v.id });
     if (c.summit) {
       ctx.lineWidth = 2.5;
@@ -265,6 +265,7 @@ const rows = [
   ['Tightest curve on a line', `${Math.min(...per.map((p) => p.minR)).toFixed(0)} m radius`],
   ['Tightest junction curve', `${minArcR.toFixed(0)} m radius`],
   ['Mountains / with a summit loop', `${plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1).length} / ${summits}`],
+  ['Mountains without one, and why', plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1 && !summitSites.has(m)).map((m) => m.noLoop ?? 'no junction for it').join('; ') || 'none'],
   ['Summit loops', summitInfo.join('; ') || 'none'],
   ['Highest track / track above 150 m', `${top.toFixed(0)} m / ${(high / 1000).toFixed(1)} km`],
   ['Track in tunnel', `${(tun / total * 100).toFixed(1)}%`],

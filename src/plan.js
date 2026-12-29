@@ -116,7 +116,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   }
   // (no junctions out at sea: lines to one are left out)
   // (nor up among a mountain's summits)
-  for (const v of verts.values()) v.sea = atSea(v.x, v.z, 220) || massifUp(v.x, v.z) > 0.86;
+  for (const v of verts.values()) v.sea = v.noRoom || atSea(v.x, v.z, 220) || massifUp(v.x, v.z) > 0.86;
   lines = lines.filter((l) => !l.p.sea && !l.q.sea);
   // (a line with both its junctions near the sea runs along the coast)
   for (const l of lines) l.coastal = atSea(l.p.x, l.p.z, 600) && atSea(l.q.x, l.q.z, 600);
@@ -124,6 +124,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   // leave a few lines out: one whose roll is the lowest at both its junctions (decided locally, so
   // every area agrees), never two at one junction
   for (const l of lines) {
+    if (l.short) { l.dropped = true; continue; } // (too short to lay: always left out)
     if (l.roll > DROP) continue;
     const lowest = (v) => v.lines.length === 3 && v.lines.every((o) => o === l || o.roll > l.roll);
     l.dropped = lowest(l.p) && lowest(l.q);
@@ -146,37 +147,101 @@ export function planArea(seed, x0, z0, x1, z1) {
       if (out && o.lines.length === 3) cands.push({ v, out, o });
     }
     if (!cands.length) continue;
+    // a circle round the mountain is kept for its summit loop: the lines round the mountain keep out
+    // of it (if there's room for a loop at all: not if another mountain's too close)
+    const cell = [...verts.values()].filter((w) => w.sites.includes(M)).sort((a, b) => Math.atan2(a.x - M.x, a.z - M.z) - Math.atan2(b.x - M.x, b.z - M.z));
+    const reserve = Math.min(...cell.map((a, k) => distSeg(M.x, M.z, a, cell[(k + 1) % cell.length]))) - 60;
+    if (reserve - MARGIN < SUMMIT_RMIN) { M.noLoop = 'no room'; continue; }
     const { v, out, o } = cands.reduce((a, b) => (b.out.roll < a.out.roll ? b : a));
     out.dropped = true;
     v.lines = v.lines.filter((l) => l !== out); o.lines = o.lines.filter((l) => l !== out);
-    v.summit = M;
-    M.cell = [...verts.values()].filter((w) => w.sites.includes(M)).sort((a, b) => Math.atan2(a.x - M.x, a.z - M.z) - Math.atan2(b.x - M.x, b.z - M.z));
-    // a circle round the mountain is kept for its summit loop: the lines round the mountain keep out of it
-    M.reserve = Math.min(...M.cell.map((a, k) => distSeg(M.x, M.z, a, M.cell[(k + 1) % M.cell.length]))) - 60;
+    v.summit = M; v.summitOut = { out, o };
+    M.cell = cell; M.reserve = reserve;
   }
   lines = lines.filter((l) => !l.dropped);
 
   // each junction's arms: which way each line leaves it (spread at least MIN_GAP apart)
-  for (const v of verts.values()) {
+  const makeArms = (v, keepY = false) => {
     // (the junction is level: at the average height of the ground round it, not whatever crag or
     // gully happens to be right in the middle)
+    if (!keepY) setY(v);
+    v.arms = armsOf(v);
+  };
+  const setY = (v) => {
     let sum = 0, cnt = 0;
     for (const r of [0, ARM * 0.5, ARM]) for (let k = 0; k < (r ? 6 : 1); k++) { sum += ground(v.x + Math.sin(k * 1.047) * r, v.z + Math.cos(k * 1.047) * r); cnt++; }
     v.y = sum / cnt;
-    // (a mountain's summit-loop junction sits partway up to where the loop heads onto the mountainside)
+    // (a mountain's summit-loop junction sits partway up towards where the loop heads onto the
+    // mountainside, but not far above its own ground: the lines to it have to get up there too)
     if (v.summit) {
       const M = v.summit, d = Math.hypot(M.x - v.x, M.z - v.z), k = Math.max(90, d - (M.reserve - 20)) / d;
-      v.y = Math.max(v.y, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5);
+      v.y = Math.max(v.y, Math.min(v.y + 60, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5));
     }
-    v.arms = v.lines.map((l) => { const o = l.p === v ? l.q : l.p; return { line: l, a: Math.atan2(o.x - v.x, o.z - v.z), len: ARM }; });
+  };
+  const armsOf = (v) => {
+    // (each line leaves towards the junction at its other end, but well inside its strip, which at the
+    // junction is the wedge between the two blocks it runs between, however the arms are spread)
+    const arms = v.lines.map((l) => {
+      const a1 = Math.atan2(l.sides[0].x - v.x, l.sides[0].z - v.z), a2 = Math.atan2(l.sides[1].x - v.x, l.sides[1].z - v.z);
+      const o = l.p === v ? l.q : l.p, toO = Math.atan2(o.x - v.x, o.z - v.z);
+      let mid = a1 + wrap(a2 - a1) / 2;
+      if (Math.abs(wrap(mid - toO)) > Math.PI / 2) mid = wrap(mid + Math.PI); // (the wedge the line's in)
+      const half = Math.abs(wrap(a2 - a1)) / 2, give = Math.max(0, half - WEDGE_PAD);
+      // (aimed at the junction at the other end, unless that's too near the strip's side)
+      const off = Math.min(Math.max(wrap(toO - mid), -give), give);
+      return { line: l, a: mid + off, lo: mid - give, hi: mid + give, len: ARM };
+    });
     // (the summit loop's switch is far enough in that the loop goes round the foot of the summits)
-    if (v.summit) v.arms.push({ loop: v.summit, a: Math.atan2(v.summit.x - v.x, v.summit.z - v.z), len: Math.max(90, Math.hypot(v.summit.x - v.x, v.summit.z - v.z) - (v.summit.reserve - 20)) });
-    spread(v.arms);
-    for (const arm of v.arms) {
+    if (v.summit) arms.push({ loop: v.summit, a: Math.atan2(v.summit.x - v.x, v.summit.z - v.z), len: Math.max(90, Math.hypot(v.summit.x - v.x, v.summit.z - v.z) - (v.summit.reserve - 20)) });
+    spread(arms);
+    for (const arm of arms) if (arm.lo !== undefined) arm.a = arm.lo + Math.min(Math.max(wrap(arm.a - arm.lo), 0), arm.hi - arm.lo);
+    // (and turned further in if the way on from its switch would still run too near a side of its strip)
+    for (const arm of arms) {
+      if (!arm.line) continue;
+      const l = arm.line, o = l.p === v ? l.q : l.p, [s1, s2] = l.sides, mid = (arm.lo + arm.hi) / 2;
+      const clear = (a) => [ARM + 10, ARM + 60].every((d) => {
+        const x = v.x + Math.sin(a) * d, z = v.z + Math.cos(a) * d;
+        return [[v, s1], [s1, o], [o, s2], [s2, v]].every(([p, q]) => distSeg(x, z, p, q) >= MARGIN + 5);
+      });
+      for (let k = 0; k < 20 && !clear(arm.a); k++) arm.a += Math.sign(wrap(mid - arm.a)) * Math.min(0.05, Math.abs(wrap(mid - arm.a)));
+    }
+    for (const arm of arms) {
       arm.x = v.x + Math.sin(arm.a) * arm.len; arm.z = v.z + Math.cos(arm.a) * arm.len;
       if (arm.line) (arm.line.p === v ? (arm.line.armP = arm) : (arm.line.armQ = arm));
     }
+    return arms;
+  };
+  for (const v of verts.values()) makeArms(v);
+  // Junctions next to each other mustn't be too far apart in height for the line between them to
+  // climb, at the steepest it may there (allowing a bit for curves): where they are, both move towards
+  // each other's height (a few times over, as moving one can put it out with its other neighbours).
+  const climbable = (l) => 0.7 * 0.9 * mix(LOW_GRADE, MAX_GRADE, Math.min(mountainness(l.p.x, l.p.z), mountainness(l.q.x, l.q.z))) * Math.hypot(l.armP.x - l.armQ.x, l.armP.z - l.armQ.z);
+  function relax() {
+  const order = [...lines].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const l of order) l.can = climbable(l);
+  for (let round = 0; round < 12; round++) {
+    for (const l of order) {
+      const dy = l.q.y - l.p.y, over = Math.abs(dy) - l.can;
+      if (over <= 0) continue;
+      // (a summit-loop junction stays put: its loop's already laid from its height)
+      const fp = l.p.loopCurve ? 0 : l.q.loopCurve ? 1 : 0.5, k = Math.sign(dy) * over;
+      l.p.y += k * fp; l.q.y -= k * (1 - fp);
+    }
   }
+  }
+  relax();
+  // Lay each summit loop now. If one can't be laid, that junction is an ordinary one after all: its
+  // line out from the mountain comes back, and the mountain keeps no circle for a loop.
+  for (const v of verts.values()) {
+    if (!v.summit) continue;
+    const lp = v.arms.find((a) => a.loop), loop = summitLoop(v, lp, v.summit);
+    if (!loop.failed) { v.loopCurve = loop; continue; }
+    const M = v.summit, { out, o } = v.summitOut;
+    M.noLoop = loop.failed; M.reserve = undefined; v.summit = null;
+    out.dropped = false; lines.push(out); v.lines.push(out); o.lines.push(out);
+    makeArms(v, true); makeArms(o, true);
+  }
+  relax();
   return { allLines, verts: [...verts.values()].filter((v) => inside(v, 0)), allVerts: verts, lines: lines.filter((l) => inside(l.p, 0) || inside(l.q, 0)), sites };
 }
 
@@ -207,21 +272,29 @@ function distSeg(x, z, a, b) {
 // out at sea (then the nearest dry land) or outside the triangle between them (then just inside it).
 // Anywhere inside that triangle, the lines round the blocks still can't overlap: each line's strip is
 // the two triangles from its junctions to the side between its two blocks.
-const EDGE_ROOM = 110; // (a junction keeps this far in from its triangle's sides)
+// A junction keeps this far in from its triangle's sides. Two neighbouring junctions are on opposite
+// sides of the side their triangles share, so they're always at least twice this apart: room for
+// both junctions' curves and a line between them. (In a triangle too small for that, it goes in the
+// middle, as far from the sides as it can be.)
+const EDGE_ROOM = ARM + 110;
+const WEDGE_PAD = 0.38; // (an arm stays at least this angle in from its strip's sides at the junction: ~22°)
 function place(v) {
   const [a, b, c] = v.sites;
   const room = (x, z) => Math.min(sideDist(x, z, a, b, c), sideDist(x, z, b, c, a), sideDist(x, z, c, a, b));
-  const ok = (x, z) => room(x, z) >= EDGE_ROOM;
-  if (ok(v.x, v.z) && !atSea(v.x, v.z, 220)) return;
-  let best = null, bestD = Infinity;
+  if (room(v.x, v.z) >= EDGE_ROOM && !atSea(v.x, v.z, 220)) return;
+  const cands = [];
   const N = 18;
   for (let i = 0; i <= N; i++) for (let j = 0; j <= N - i; j++) {
     const u = i / N, w = j / N, x = a.x + (b.x - a.x) * u + (c.x - a.x) * w, z = a.z + (b.z - a.z) * u + (c.z - a.z) * w;
-    if (!ok(x, z)) continue;
-    const d = Math.hypot(x - v.x, z - v.z);
-    if (d < bestD && !atSea(x, z, 220)) { bestD = d; best = { x, z }; }
+    const r = room(x, z);
+    // (with room enough, the nearest such place to where it would be; otherwise the roomiest)
+    // (and never so near a side that its own curves wouldn't fit: if there's nowhere like that on dry
+    // land, it's a junction at sea, and left out)
+    if (r >= ARM + 40) cands.push({ x, z, score: Math.min(r, EDGE_ROOM) * 1000 - Math.hypot(x - v.x, z - v.z) });
   }
-  if (best) { v.x = best.x; v.z = best.z; v.moved = true; }
+  cands.sort((p, q) => q.score - p.score);
+  const best = cands.find((p) => !atSea(p.x, p.z, 220));
+  if (best) { v.x = best.x; v.z = best.z; v.moved = true; } else v.noRoom = true;
 }
 // how far (x, z) is inside the triangle's side a-b (negative: outside), c being the third corner
 function sideDist(x, z, a, b, c) {
@@ -291,11 +364,11 @@ export function settle(lines, verts, live) {
 export function junctionCurves(v, live = () => true) {
   const out = [];
   // the summit loop, round the mountain (if there's no way to fit one, the junction is just a bend)
-  const lpArm = v.arms.find((a) => a.loop), summit = lpArm && summitLoop(v, lpArm, lpArm.loop);
+  const summit = v.loopCurve;
   if (summit) out.push(summit);
   // (a line between two junctions that have nothing else is cut off from everything: it's left out, see
   // isolated(), and those junctions have no track at all)
-  const arms = v.arms.filter((a) => (a.loop ? !summit.failed : live(a) && !isolated(a.line, live)));
+  const arms = v.arms.filter((a) => (a.loop ? true : live(a) && !isolated(a.line, live)));
   if (arms.length === 1) return [...out, balloon(v, arms[0])];
   // (each curve is one piece of track, used both ways: from A to B is the same rails as from B to A)
   for (const [ia, A] of arms.entries()) for (const [ib, B] of arms.entries()) {
@@ -318,6 +391,7 @@ export function junctionCurves(v, live = () => true) {
 
 const LOOP_R = 90, LOOP_RS = 150; // the turning loop's radius, and its legs' (where they split apart)
 const SUMMIT_C = 620; // a mountain's summit-loop junction is at least this (plus a bit) from its middle
+const SUMMIT_RMIN = 400; // the summit loop is at least this far from the mountain's middle (clear of the peaks)
 function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
   const LOOP_R = LOOP_R_, LOOP_RS = LOOP_RS_;
   // the legs curve apart (radius LOOP_RS) until they meet the loop's circle (centre on the line, beyond
@@ -342,7 +416,7 @@ function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
 // right round the mountain and back to the switch. It keeps inside the mountain's own block.
 function summitLoop(v, A, M) {
   const N = 90, c = Math.hypot(A.x - M.x, A.z - M.z), th0 = Math.atan2(A.x - M.x, A.z - M.z);
-  const RMIN = 400, ths = [], rmax = [];
+  const RMIN = SUMMIT_RMIN, ths = [], rmax = [];
   for (let k = 0; k < N; k++) { const th = th0 + (k / N) * 2 * Math.PI; ths.push(th); rmax.push(M.reserve - MARGIN); }
   // (no room for it: another mountain's too close)
   if (Math.min(...rmax) < RMIN) return { from: A, to: A, pts: [], v, loop: true, summit: true, failed: 'no room' };
@@ -437,6 +511,16 @@ export function routeLine(l, opts = {}) {
     for (const lp of loopArms) if (distSeg(x, z, lp.v, lp) < MARGIN + 30) return false;
     return true;
   };
+  // (for working out why a place is ruled out)
+  if (opts.why) {
+    const [x, z] = opts.why, out = [];
+    if (!(inTri(x, z, P, s1, s2) || inTri(x, z, Q, s1, s2))) out.push('outside strip');
+    edgesK.forEach(([a, b], i) => { if (distSeg(x, z, a, b) < MARGIN) out.push('near strip edge ' + i); });
+    if (Math.hypot(x - P.x, z - P.z) < ARM - 1) out.push('in P junction'); if (Math.hypot(x - Q.x, z - Q.z) < ARM - 1) out.push('in Q junction');
+    for (const m of [s1, s2]) if (m.reserve && Math.hypot(x - m.x, z - m.z) < m.reserve) out.push('in summit circle');
+    for (const lp of loopArms) if (distSeg(x, z, lp.v, lp) < MARGIN + 30) out.push('near summit branch');
+    return out;
+  }
   const hc = new Map();
   const height = (x, z) => {
     const k = `${Math.round(x / 8)},${Math.round(z / 8)}`;
@@ -460,7 +544,7 @@ export function routeLine(l, opts = {}) {
   const closed = new Set();
   let found = null, expanded = 0, best = null;
   const dbg = opts.debug;
-  const W = opts.weight ?? 2, LIMIT = opts.limit ?? 120000;
+  const W = opts.weight ?? 2, LIMIT = opts.limit ?? Math.max(120000, 160 * Math.hypot(B.x - A.x, B.z - A.z));
   while (open.size && expanded < LIMIT) {
     const n = open.pop();
     const ck = cellOf(n.x, n.z, n.h) + ',' + Math.round(n.y / 10);
