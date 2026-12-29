@@ -170,7 +170,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   const setY = (v) => {
     let sum = 0, cnt = 0;
     for (const r of [0, ARM * 0.5, ARM]) for (let k = 0; k < (r ? 6 : 1); k++) { sum += ground(v.x + Math.sin(k * 1.047) * r, v.z + Math.cos(k * 1.047) * r); cnt++; }
-    v.y = sum / cnt;
+    v.y = v.y0 = sum / cnt;
     // (a mountain's summit-loop junction sits partway up towards where the loop heads onto the
     // mountainside, but not far above its own ground: the lines to it have to get up there too)
     if (v.summit) {
@@ -192,7 +192,13 @@ export function planArea(seed, x0, z0, x1, z1) {
       return { line: l, a: mid + off, lo: mid - give, hi: mid + give, len: ARM };
     });
     // (the summit loop's switch is far enough in that the loop goes round the foot of the summits)
-    if (v.summit) arms.push({ loop: v.summit, a: Math.atan2(v.summit.x - v.x, v.summit.z - v.z), len: Math.max(90, Math.hypot(v.summit.x - v.x, v.summit.z - v.z) - (v.summit.reserve - 20)) });
+    // (it heads into the gap between the two lines round the mountain, so they needn't be pushed aside)
+    if (v.summit) arms.push({ loop: v.summit, a: (() => {
+      const toM = Math.atan2(v.summit.x - v.x, v.summit.z - v.z);
+      if (arms.length !== 2) return toM;
+      const [p, q] = arms.map((a) => a.a), mid = p + wrap(q - p) / 2;
+      return Math.abs(wrap(mid - toM)) < Math.PI / 2 ? mid : wrap(mid + Math.PI);
+    })(), len: Math.max(90, Math.hypot(v.summit.x - v.x, v.summit.z - v.z) - (v.summit.reserve - 20)) });
     spread(arms);
     for (const arm of arms) if (arm.lo !== undefined) arm.a = arm.lo + Math.min(Math.max(wrap(arm.a - arm.lo), 0), arm.hi - arm.lo);
     // (and turned further in if the way on from its switch would still run too near a side of its strip)
@@ -215,7 +221,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   // Junctions next to each other mustn't be too far apart in height for the line between them to
   // climb, at the steepest it may there (allowing a bit for curves): where they are, both move towards
   // each other's height (a few times over, as moving one can put it out with its other neighbours).
-  const climbable = (l) => 0.7 * 0.9 * mix(LOW_GRADE, MAX_GRADE, Math.min(mountainness(l.p.x, l.p.z), mountainness(l.q.x, l.q.z))) * Math.hypot(l.armP.x - l.armQ.x, l.armP.z - l.armQ.z);
+  const climbable = (l) => 0.5 * 0.9 * mix(LOW_GRADE, MAX_GRADE, Math.min(mountainness(l.p.x, l.p.z), mountainness(l.q.x, l.q.z))) * Math.hypot(l.armP.x - l.armQ.x, l.armP.z - l.armQ.z);
   function relax() {
   const order = [...lines].sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const l of order) l.can = climbable(l);
@@ -484,6 +490,14 @@ function fitHeights(pts, y0, y1) {
 // the other's, staying inside its strip. It costs length, plus steep climbs (so it winds round to
 // ease them), plus water (bridges).
 export function routeLine(l, opts = {}) {
+  // (if there's no way that keeps out of tunnels and deep cuttings, then one that doesn't)
+  const r = searchLine(l, opts);
+  if (r.ok || opts.why || opts.relaxed) return r;
+  const r2 = searchLine(l, { ...opts, relaxed: true });
+  if (r2.ok) r2.relaxed = true;
+  return r2.ok ? r2 : r;
+}
+function searchLine(l, opts = {}) {
   const A = l.armP, B = l.armQ;
   const [s1, s2] = l.sides, P = l.p, Q = l.q;
   const goalH = wrap(B.a + Math.PI);
@@ -544,7 +558,7 @@ export function routeLine(l, opts = {}) {
   const closed = new Set();
   let found = null, expanded = 0, best = null;
   const dbg = opts.debug;
-  const W = opts.weight ?? 2, LIMIT = opts.limit ?? Math.max(120000, 160 * Math.hypot(B.x - A.x, B.z - A.z));
+  const W = opts.weight ?? (opts.relaxed ? 3 : 2), LIMIT = opts.limit ?? Math.max(120000, 160 * Math.hypot(B.x - A.x, B.z - A.z));
   while (open.size && expanded < LIMIT) {
     const n = open.pop();
     const ck = cellOf(n.x, n.z, n.h) + ',' + Math.round(n.y / 10);
@@ -575,8 +589,8 @@ export function routeLine(l, opts = {}) {
       let c = STEP * (1 + Math.abs(dt) * 5 + (dt * n.dt < 0 ? 1.5 : 0));
       c += STEP * 25 * Math.max(0, g - 0.06) ** 2;             // steep is fine, but not all the time
       c += STEP * 40 * Math.max(0, g - 0.05) ** 2 * (hh.G < 0.9 * LOW_GRADE + 0.001 ? 1 : 0); // (and in gentle country, gentle)
-      c += STEP * 3 * Math.abs(gs - n.gs);                     // and steady: not up and down and up again
-      c += STEP * (0.015 * Math.abs(dev) + 0.004 * Math.max(0, dev - 6) ** 2 + 0.05 * Math.max(0, dev - 11) ** 2 + 0.002 * Math.max(0, -dev - 20) ** 2); // deep cuttings and tunnels, or really tall bridges: go round
+      c += STEP * (opts.relaxed ? 0 : 3) * Math.abs(gs - n.gs);                     // and steady: not up and down and up again
+      c += STEP * (0.015 * Math.abs(dev) + (opts.relaxed ? 0 : 0.004 * Math.max(0, dev - 6) ** 2 + 0.05 * Math.max(0, dev - 11) ** 2) + 0.002 * Math.max(0, -dev - 20) ** 2); // deep cuttings and tunnels, or really tall bridges: go round
       if (hh.n < WATER_Y + 0.3) c += STEP * 1.5;               // over a lake or river: a bridge
       if (hh.sea) c += STEP * 2.5;                             // over the sea: a long bridge, so only across a bay
       // a line along the coast keeps just behind the beach
