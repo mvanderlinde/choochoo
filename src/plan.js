@@ -12,7 +12,7 @@
 //   the two block centres either side): strips don't overlap, so routes can't cross. The route bends
 //   gently (trains can't turn sharply), winds to ease steep climbs, and keeps to the land where it
 //   can (but may bridge across a bay or inlet of the sea).
-import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp } from './heights.js';
+import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp, mountainMask, smooth, mix } from './heights.js';
 import { coastDistance, mountainCentre } from './biomes.js';
 
 export const SPACING = 1400;   // between block centres (m)
@@ -21,7 +21,8 @@ export const ARM = 150;        // a junction's switches are this far out from it
 const DROP = 0.15;             // chance a line is left out (at most one at each junction)
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
-export const MAX_GRADE = 0.2;  // steepest the line climbs (a toddler's railway: up the mountainside!)
+export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
+const LOW_GRADE = 0.14;        // ...and in gentle country, where it runs smooth and steady
 const STEP = 16;               // route step (m)
 const TURN = [-0.16, -0.08, 0, 0.08, 0.16]; // heading changes per step (at most: a 100 m radius)
 
@@ -117,6 +118,8 @@ export function planArea(seed, x0, z0, x1, z1) {
   // (nor up among a mountain's summits)
   for (const v of verts.values()) v.sea = atSea(v.x, v.z, 220) || massifUp(v.x, v.z) > 0.86;
   lines = lines.filter((l) => !l.p.sea && !l.q.sea);
+  // (a line with both its junctions near the sea runs along the coast)
+  for (const l of lines) l.coastal = atSea(l.p.x, l.p.z, 600) && atSea(l.q.x, l.q.z, 600);
   for (const l of lines) { l.p.lines.push(l); l.q.lines.push(l); }
   // leave a few lines out: one whose roll is the lowest at both its junctions (decided locally, so
   // every area agrees), never two at one junction
@@ -178,10 +181,20 @@ export function planArea(seed, x0, z0, x1, z1) {
 }
 
 // sea, or within pad metres of it
-export function atSea(x, z, pad = 25) {
+// (by the water that's really there: an ocean region's coast formula alone isn't, where it blends
+// into the land next door)
+export function seaAt(x, z) {
   const bw = biomeWeights(x, z);
-  return !!(bw.ocean && bw.oceanW > 0.15 && coastDistance(bw.ocean, x, z) > -pad);
+  return !!(bw.ocean && bw.oceanW > 0.3 && naturalHeight(x, z) < WATER_Y);
 }
+export function atSea(x, z, pad = 25) {
+  if (seaAt(x, z)) return true;
+  for (const r of [pad / 2, pad]) for (let k = 0; k < 8; k++) if (r > 0 && seaAt(x + Math.sin(k * 0.785) * r, z + Math.cos(k * 0.785) * r)) return true;
+  return false;
+}
+// 0 in gentle country, 1 in the mountains (where the line may climb steeply)
+export const mountainness = (x, z) => smooth(0.1, 0.5, Math.max(mountainMask(x, z), massifUp(x, z)));
+
 // the height the line would like to be at: the lie of the land, but not down in the water
 export const ground = (x, z) => Math.max(naturalHeight(x, z), WATER_Y + 2);
 
@@ -429,8 +442,10 @@ export function routeLine(l, opts = {}) {
     const k = `${Math.round(x / 8)},${Math.round(z / 8)}`;
     let h = hc.get(k);
     if (h === undefined) {
-      const n = naturalHeight(x, z);
-      h = { g: Math.max(n, WATER_Y + 2), n, sea: atSea(x, z) };
+      const n = naturalHeight(x, z), bw = biomeWeights(x, z);
+      const cd = bw.ocean && bw.oceanW > 0.3 ? coastDistance(bw.ocean, x, z) : null;
+      // (G: the steepest the line may be here)
+      h = { g: Math.max(n, WATER_Y + 2), n, sea: cd !== null && n < WATER_Y, cd, G: 0.9 * mix(LOW_GRADE, MAX_GRADE, mountainness(x, z)) };
       hc.set(k, h);
     }
     return h;
@@ -440,12 +455,12 @@ export function routeLine(l, opts = {}) {
   const open = new Heap();
   const G = MAX_GRADE * 0.9;
   const heurY = (x, z, y) => Math.max(heur(x, z), Math.abs(Q.y - y) / G);
-  const start = { x: A.x, z: A.z, h: A.a, g: 0, prev: null, y: P.y, dt: 0 };
+  const start = { x: A.x, z: A.z, h: A.a, g: 0, prev: null, y: P.y, dt: 0, gs: 0 };
   open.push(start, heurY(A.x, A.z, P.y));
   const closed = new Set();
   let found = null, expanded = 0, best = null;
   const dbg = opts.debug;
-  const W = opts.weight ?? 1.6, LIMIT = opts.limit ?? 120000;
+  const W = opts.weight ?? 2, LIMIT = opts.limit ?? 120000;
   while (open.size && expanded < LIMIT) {
     const n = open.pop();
     const ck = cellOf(n.x, n.z, n.h) + ',' + Math.round(n.y / 10);
@@ -467,17 +482,22 @@ export function routeLine(l, opts = {}) {
       // the line follows the land, as steeply as it may; where the land is steeper it cuts in (dev > 0)
       // or rides up on an embankment or bridge (dev < 0). Or it keeps climbing (or dropping) on its
       // own, away from the land, to meet the far junction's level.
-      const follow = Math.min(Math.max(hh.g, n.y - G * STEP), n.y + G * STEP);
-      for (const y of new Set([follow, n.y + G * STEP, n.y - G * STEP])) {
+      const Gl = hh.G;
+      const follow = Math.min(Math.max(hh.g, n.y - Gl * STEP), n.y + Gl * STEP);
+      for (const y of new Set([follow, n.y + Gl * STEP, n.y - Gl * STEP])) {
       const dev = hh.g - y;
-      const g = Math.abs(y - n.y) / STEP;
+      const gs = (y - n.y) / STEP, g = Math.abs(gs);
       // (curves cost a bit, and wiggling from one way to the other a lot more: long smooth sweeps)
       let c = STEP * (1 + Math.abs(dt) * 5 + (dt * n.dt < 0 ? 1.5 : 0));
       c += STEP * 25 * Math.max(0, g - 0.06) ** 2;             // steep is fine, but not all the time
-      c += STEP * (0.015 * Math.abs(dev) + 0.002 * Math.max(0, Math.abs(dev) - 20) ** 2); // only really deep cuttings or tall bridges: go round
+      c += STEP * 40 * Math.max(0, g - 0.05) ** 2 * (hh.G < 0.9 * LOW_GRADE + 0.001 ? 1 : 0); // (and in gentle country, gentle)
+      c += STEP * 3 * Math.abs(gs - n.gs);                     // and steady: not up and down and up again
+      c += STEP * (0.015 * Math.abs(dev) + 0.004 * Math.max(0, dev - 6) ** 2 + 0.05 * Math.max(0, dev - 11) ** 2 + 0.002 * Math.max(0, -dev - 20) ** 2); // deep cuttings and tunnels, or really tall bridges: go round
       if (hh.n < WATER_Y + 0.3) c += STEP * 1.5;               // over a lake or river: a bridge
       if (hh.sea) c += STEP * 2.5;                             // over the sea: a long bridge, so only across a bay
-      const node = { x, z, h, y, dt, g: n.g + c, prev: n };
+      // a line along the coast keeps just behind the beach
+      if (l.coastal) c += STEP * 0.6 * (hh.cd === null ? 1 : Math.min(1, Math.abs(hh.cd + 70) / 150));
+      const node = { x, z, h, y, dt, gs, g: n.g + c, prev: n };
       open.push(node, node.g + W * heurY(x, z, y));
       }
     }
@@ -502,14 +522,20 @@ export function routeLine(l, opts = {}) {
   const L = S[S.length - 1];
   const last = smoothPts.length - 1;
   // smooth out the bumps, then make sure no step is steeper than MAX_GRADE (forwards, then back)
-  for (let pass = 0; pass < 4; pass++) {
+  // smooth out the bumps (over 50 m or so), then make sure no step is steeper than it may be there
+  // (forwards, then back)
+  const pre = smoothPts.map((p) => p.y);
+  for (let pass = 0; pass < 24; pass++) {
     const y = smoothPts.map((p) => p.y);
     for (let i = 1; i < last; i++) smoothPts[i].y = (y[i - 1] + 2 * y[i] + y[i + 1]) / 4;
   }
+  // (but the smoothing mustn't sink it into a tunnel over a rise: a cutting at most)
+  for (let i = 1; i < last; i++) smoothPts[i].y = Math.max(smoothPts[i].y, Math.min(height(smoothPts[i].x, smoothPts[i].z).g - 8, pre[i]));
+  const Gp = smoothPts.map((p) => height(p.x, p.z).G);
   smoothPts[0].y = P.y; smoothPts[last].y = Q.y;
-  for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * G; smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i - 1].y - d), smoothPts[i - 1].y + d); }
+  for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * Math.max(Gp[i], Gp[i - 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i - 1].y - d), smoothPts[i - 1].y + d); }
   smoothPts[last].y = Q.y;
-  for (let i = last - 1; i >= 0; i--) { const d = (S[i + 1] - S[i]) * G; smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i + 1].y - d), smoothPts[i + 1].y + d); }
+  for (let i = last - 1; i >= 0; i--) { const d = (S[i + 1] - S[i]) * Math.max(Gp[i], Gp[i + 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i + 1].y - d), smoothPts[i + 1].y + d); }
   return { ok: true, pts: smoothPts, length: L, expanded, feasible: Math.abs(Q.y - P.y) <= MAX_GRADE * L };
 }
 
