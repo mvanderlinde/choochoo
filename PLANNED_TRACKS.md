@@ -5,7 +5,11 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
 
 - **See it from above:** `tools/plan.html?seed=3&km=12` (add `&color=height` to colour track by height).
   The panel on the right measures crossings, failed lines, grades, tunnels, summit loops and more.
-- **Ride it:** add `?tracks=planned` to the game's address (work in progress).
+- **Ride it:** add `?tracks=planned` to the game's address. The plan is worked out a 3 km square at a
+  time in a background worker (`src/planworker.js`, `src/plancell.js`) and turned into track by
+  `src/planned.js`. Not there yet: stations, depots (the ride starts out on the line) and grand bridges.
+  When grand bridges come, their rivers and highways reshape the land (`carvers` in `heights.js`), and
+  the worker will need to know about them too, or it will plan over the land as it was.
 
 ## How it works
 
