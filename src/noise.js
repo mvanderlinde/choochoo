@@ -1,4 +1,6 @@
-import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+// (by its full address, the same one the page's import map gives it: so the planner's background
+// worker, which has no import map, can load it too)
+import { ImprovedNoise } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/math/ImprovedNoise.js';
 
 // Shared noise and math helpers (no game imports, so anything can use them).
 export const WATER_Y = 1.5;

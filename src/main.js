@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TrackNetwork } from './tracks.js';
+import { PlannedNetwork } from './planned.js';
 import { StationManager, Person } from './stations.js';
 import { QuarryWorks } from './quarry.js';
 import { Terrain, CHUNK, CHUNK_R } from './terrain.js';
@@ -49,7 +50,11 @@ const keptSeed = (() => { try { const s = sessionStorage.getItem('choochoo.seed'
 const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(keptSeed) || Math.floor(Math.random() * 1e9);
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
-const net = new TrackNetwork(scene, seed);
+// ?tracks=planned: the railway planned for the whole world up front (planned.js), instead of grown
+// out from the train (work in progress: no stations, depots or grand bridges on it yet)
+const planned = new URLSearchParams(location.search).get('tracks') === 'planned';
+const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
+if (planned) await net.ready; // (the plan for round the start, from the background worker)
 const stations = new StationManager(scene, seed);
 const roads = new Roads(scene, net, stations, seed + 1);
 const terrain = new Terrain(scene, net, stations, roads);

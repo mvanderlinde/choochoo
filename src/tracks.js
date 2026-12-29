@@ -51,7 +51,7 @@ function slope(x, z, gy) {
   return { up: Math.atan2(gx, gz), g: Math.hypot(gx, gz) };
 }
 
-class Edge {
+export class Edge {
   constructor(from, pts) {
     this.from = from;
     this.to = null;
