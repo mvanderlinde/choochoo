@@ -22,7 +22,11 @@ const DROP = 0.08;             // chance a line is left out (at most one at each
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
 export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
-const JUNCTION_LIFT = 25;    // (a junction is at most this far above or below its own ground)
+const JUNCTION_LIFT = 25;    // (a junction is at most this far above its own ground...
+const JUNCTION_SINK = 8;     // ...and this far below it: a cutting, not buried in a hill)
+const BED_Y = WATER_Y + 2;   // the track bed never goes lower than this (a cutting below it would flood)
+const TUNNEL_COVER = 10;     // (the game makes a tunnel where the land is this much above the track: structures.js)
+const GENTLE_CUT = 8;        // in gentle country the line keeps within this of the land (deeper: a tunnel)
 const LOW_GRADE = 0.14;        // ...and in gentle country, where it runs smooth and steady
 const STEP = 16;               // route step (m)
 const TURN = [-0.16, -0.08, 0, 0.08, 0.16]; // heading changes per step (at most: a 100 m radius)
@@ -218,11 +222,19 @@ export function planArea(seed, x0, z0, x1, z1) {
   };
   const setY = (v) => {
     v.y = v.y0 = groundAround(v);
+    // (in gentle country, not so low that a knoll somewhere round it buries its curves in a tunnel,
+    // and never sunk deeper than a cutting: in the mountains a junction may have to sit lower, so its
+    // lines can make their climbs)
+    v.gentle = mountainness(v.x, v.z) === 0;
+    if (v.gentle) {
+      v.floor = groundTop(v) - (TUNNEL_COVER - 1);
+      v.y = Math.max(v.y, Math.min(v.floor, v.y0 + JUNCTION_LIFT));
+    }
     // (a mountain's summit-loop junction sits partway up towards where the loop heads onto the
     // mountainside, but not far above its own ground: the lines to it have to get up there too)
     if (v.summit) {
       const M = v.summit, d = Math.hypot(M.x - v.x, M.z - v.z), k = Math.max(90, d - (M.reserve - 20)) / d;
-      v.y = Math.max(v.y, Math.min(v.y + JUNCTION_LIFT, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5));
+      v.y = Math.max(v.y, Math.min(v.y0 + JUNCTION_LIFT, ground(v.x + (M.x - v.x) * k, v.z + (M.z - v.z) * k) - 5));
     }
   };
   const armsOf = (v) => {
@@ -284,7 +296,7 @@ export function planArea(seed, x0, z0, x1, z1) {
       const fp = l.p.loopCurve ? 0 : l.q.loopCurve ? 1 : 0.5, k = Math.sign(dy) * over;
       // (but never more than JUNCTION_LIFT above or below its own ground: no junctions on towering
       // embankments or buried in hills; where that's not enough, the line winds to make the climb)
-      const clampY = (v, y) => (v.y0 === undefined ? y : Math.min(v.y0 + JUNCTION_LIFT, Math.max(v.y0 - JUNCTION_LIFT, y)));
+      const clampY = (v, y) => (v.y0 === undefined ? y : Math.max(BED_Y, Math.min(v.y0 + JUNCTION_LIFT, Math.max(v.y0 - (v.gentle ? JUNCTION_SINK : JUNCTION_LIFT), Math.min(v.floor ?? -Infinity, v.y0 + JUNCTION_LIFT), y))));
       if (!l.p.loopCurve) l.p.y = clampY(l.p, l.p.y + k * fp);
       if (!l.q.loopCurve) l.q.y = clampY(l.q, l.q.y - k * (1 - fp));
     }
@@ -336,6 +348,12 @@ function loopRise(y, arm) {
   return Math.min(Math.max(0, ground(arm.x, arm.z) - 5 - y), 0.15 * arm.len);
 }
 // the average height of the ground round a junction (its level)
+// the highest ground anywhere the junction's curves might run
+function groundTop(v) {
+  let top = -Infinity;
+  for (const r of [0, 50, 100, ARM, ARM + 50]) for (let k = 0; k < (r ? 12 : 1); k++) top = Math.max(top, ground(v.x + Math.sin(k * 0.5236) * r, v.z + Math.cos(k * 0.5236) * r));
+  return top;
+}
 function groundAround(v) {
   let sum = 0, cnt = 0;
   for (const r of [0, ARM * 0.5, ARM]) for (let k = 0; k < (r ? 6 : 1); k++) { sum += ground(v.x + Math.sin(k * 1.047) * r, v.z + Math.cos(k * 1.047) * r); cnt++; }
@@ -586,8 +604,16 @@ export function routeLine(l, opts = {}) {
   const r = searchLine(l, opts);
   if (r.ok || r.tooSteep || opts.why || opts.relaxed) return r;
   const r2 = searchLine(l, { ...opts, relaxed: true });
-  if (r2.ok) r2.relaxed = true;
-  return r2.ok ? r2 : r;
+  if (r2.ok) { r2.relaxed = true; return r2; }
+  // (now and then the search just misses its way in to the far switch, closing off every way to it
+  // that arrives at the right height and heading: searching a little differently finds one)
+  if (opts.weight === undefined) {
+    const r3 = searchLine(l, { ...opts, weight: 1.5 });
+    if (r3.ok) return r3;
+    const r4 = searchLine(l, { ...opts, weight: 1.5, relaxed: true });
+    if (r4.ok) { r4.relaxed = true; return r4; }
+  }
+  return r;
 }
 function searchLine(l, opts = {}) {
   // (a line between junctions further apart in height than it could climb even winding to nearly twice
@@ -646,6 +672,11 @@ function searchLine(l, opts = {}) {
     }
     return h;
   };
+  const tailBuried = (n, tail) => {
+    let tl = 0;
+    const S = tail.map((p, i) => (tl += Math.hypot(p.x - (i ? tail[i - 1] : n).x, p.z - (i ? tail[i - 1] : n).z)));
+    return tail.some((p, i) => { const h = height(p.x, p.z); return h.G < 0.9 * LOW_GRADE + 0.001 && h.g - (n.y + (Q.y - n.y) * (S[i] / tl)) > GENTLE_CUT + 1; });
+  };
   const NB = 32, cellOf = (x, z, h) => `${Math.round(x / 16)},${Math.round(z / 16)},${((Math.round(h / (2 * Math.PI / NB)) % NB) + NB) % NB}`;
   const heur = (x, z) => Math.hypot(B.x - x, B.z - z);
   const open = new Heap();
@@ -669,7 +700,8 @@ function searchLine(l, opts = {}) {
     if (dbg && dB < 260) { dbg.near++; if (Math.abs(Q.y - n.y) > G * dB) dbg.tooLow++; dbg.minDB = Math.min(dbg.minDB ?? 1e9, dB); }
     if (dB < 260 && (expanded % 3 === 0 || dB < 60) && Math.abs(Q.y - n.y) <= G * dB) {
       const tail = bezier(n, n.h, B, goalH, 1 / 95, okPlace);
-      if (tail) { found = n; found.tail = tail; break; }
+      // (its heights run straight from here to the far junction's: not under a knoll in gentle country)
+      if (tail && (opts.relaxed || !tailBuried(n, tail))) { found = n; found.tail = tail; break; }
     }
     for (const dt of TURN) {
       const h = n.h + dt, x = n.x + Math.sin(h) * STEP, z = n.z + Math.cos(h) * STEP;
@@ -681,6 +713,7 @@ function searchLine(l, opts = {}) {
       const Gl = hh.G;
       const follow = Math.min(Math.max(hh.g, n.y - Gl * STEP), n.y + Gl * STEP);
       for (const y of new Set([follow, n.y + Gl * STEP, n.y - Gl * STEP])) {
+      if (y < BED_Y) continue;
       const dev = hh.g - y;
       const gs = (y - n.y) / STEP, g = Math.abs(gs);
       // (curves cost a bit, and wiggling from one way to the other a lot more: long smooth sweeps)
@@ -689,6 +722,8 @@ function searchLine(l, opts = {}) {
       c += STEP * 40 * Math.max(0, g - 0.05) ** 2 * (hh.G < 0.9 * LOW_GRADE + 0.001 ? 1 : 0); // (and in gentle country, gentle)
       c += STEP * (opts.relaxed ? 0 : 3) * Math.abs(gs - n.gs);                     // and steady: not up and down and up again
       c += STEP * (0.015 * Math.abs(dev) + (opts.relaxed ? 0 : 0.004 * Math.max(0, dev - 6) ** 2 + 0.05 * Math.max(0, dev - 11) ** 2) + 0.002 * Math.max(0, -dev - 20) ** 2); // deep cuttings and tunnels, or really tall bridges: go round
+      // (in gentle country no tunnels under little hills: round them or over them)
+      if (hh.G < 0.9 * LOW_GRADE + 0.001) c += STEP * (opts.relaxed ? 0.1 : 0.5) * Math.max(0, dev - GENTLE_CUT) ** 2;
       if (hh.n < WATER_Y + 0.3) c += STEP * 1.5;               // over a lake or river: a bridge
       if (hh.sea) c += STEP * 2.5;                             // over the sea: a long bridge, so only across a bay
       // a line along the coast keeps just behind the beach
@@ -726,7 +761,7 @@ function searchLine(l, opts = {}) {
     for (let i = 1; i < last; i++) smoothPts[i].y = (y[i - 1] + 2 * y[i] + y[i + 1]) / 4;
   }
   // (but the smoothing mustn't sink it into a tunnel over a rise: a cutting at most)
-  for (let i = 1; i < last; i++) smoothPts[i].y = Math.max(smoothPts[i].y, Math.min(height(smoothPts[i].x, smoothPts[i].z).g - 8, pre[i]));
+  for (let i = 1; i < last; i++) smoothPts[i].y = Math.max(BED_Y, smoothPts[i].y, Math.min(height(smoothPts[i].x, smoothPts[i].z).g - 8, pre[i]));
   const Gp = smoothPts.map((p) => height(p.x, p.z).G);
   smoothPts[0].y = P.y; smoothPts[last].y = Q.y;
   for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * Math.max(Gp[i], Gp[i - 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i - 1].y - d), smoothPts[i - 1].y + d); }

@@ -5,6 +5,9 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
 
 - **See it from above:** `tools/plan.html?seed=3&km=12` (add `&color=height` to colour track by height).
   The panel on the right measures crossings, failed lines, grades, tunnels, summit loops and more.
+- **Check what a rider would see:** `tools/check.html?from=1&to=20` plans the squares round the start
+  for each seed, as the game does, and lists tunnels in gentle country and cuttings that dip to the
+  water (they'd flood). Takes a minute or two.
 - **Ride it:** add `?tracks=planned` to the game's address. The plan is worked out a 3 km square at a
   time in a background worker (`src/planworker.js`, `src/plancell.js`) and turned into track by
   `src/planned.js`. Not there yet: stations, depots (the ride starts out on the line) and grand bridges.
@@ -21,6 +24,10 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   country, 18% in the mountains), going round hills rather than through them.
 - Junctions keep 260 m inside their triangles (so no line is too short), off the sea, and at most
   25 m above or below their own ground. Their heights are evened out so every line can make its climb.
+- In gentle country there are no tunnels under little hills: lines go round or over them (keeping
+  within 8 m of the land), and junctions sit no more than 8 m below their ground and high enough that
+  no knoll near them buries their curves. Track never goes below 2 m above the water, so no cutting
+  floods.
 - Each mountain is the middle of its own block. One junction on the line round it has a summit loop:
   a line that climbs onto the mountainside and runs right round below the peaks, and back down.
 - Lines may bridge across bays of the sea. Lines near the sea keep just behind the beach. A line with
@@ -38,5 +45,9 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each.
   in the mountains (gentle country is under 1%).
 - **A few lines are left out where the mountainside is too steep** (0-1 per area): their junctions are
   too far apart in height to climb even winding. Their junctions become bends or get turning loops.
+- **One gentle-country tunnel in 20 worlds** (seed 8, line `0,2|1,2`): a 64 m tunnel through a real
+  40 m hill beside a junction, where the line could find no way round (it's the tunnel-allowed second try).
+- **Gentle country has a few more ups and downs** (about 2.3-2.8 per km, was 2.1-2.6), from going over
+  little hills instead of under them.
 - **Routing speed**: nearly every line takes under 50 ms, but about 1 in 70 takes up to ~1.6 s, and
   planning a 12 km area takes ~0.4-0.5 s. In the game this has to run in the background.
