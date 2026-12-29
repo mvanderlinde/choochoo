@@ -18,7 +18,7 @@ import { coastDistance, mountainCentres } from './biomes.js';
 export const SPACING = 1400;   // between block centres (m)
 const JITTER = 0.15;           // how far block centres wander off the grid (fraction of SPACING)
 export const ARM = 150;        // a junction's switches are this far out from its middle, on each line
-const DROP = 0.15;             // chance a line is left out (at most one at each junction)
+const DROP = 0.08;             // chance a line is left out (at most one at each junction)
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
 export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
@@ -166,7 +166,10 @@ export function planArea(seed, x0, z0, x1, z1) {
     // a circle round the mountain is kept for its summit loop: the lines round the mountain keep out
     // of it (if there's room for a loop at all: not if another mountain's too close)
     const cell = [...verts.values()].filter((w) => w.sites.includes(M) && !w.sea).sort((a, b) => Math.atan2(a.x - M.x, a.z - M.z) - Math.atan2(b.x - M.x, b.z - M.z));
-    const reserve = Math.min(...cell.map((a, k) => distSeg(M.x, M.z, a, cell[(k + 1) % cell.length]))) - 60;
+    // (measured to the lines round it that are really there: where junctions are left out, at sea say,
+    // there's no line to keep clear of)
+    const ring = lines.filter((l) => !l.dropped && l.sides.includes(M));
+    const reserve = Math.min(SUMMIT_RMAX + MARGIN + 60, ...ring.map((l) => distSeg(M.x, M.z, l.p, l.q))) - 60;
     M.why = { reserve, cell: cell.map((w) => [Math.hypot(w.x - M.x, w.z - M.z) | 0, w.lines.length]), cands: cands.map((c) => [Math.hypot(c.v.x - M.x, c.v.z - M.z) | 0, c.bend ? 'bend' : 'out']) };
     if (reserve - MARGIN < SUMMIT_RMIN) { M.noLoop = 'no room'; continue; }
     if (!cands.length) { M.noLoop = 'no junction for it'; continue; }
@@ -476,7 +479,8 @@ export function junctionCurves(v, live = () => true) {
 
 const LOOP_R = 90, LOOP_RS = 150; // the turning loop's radius, and its legs' (where they split apart)
 const SUMMIT_C = 620; // a mountain's summit-loop junction is at least this (plus a bit) from its middle
-const SUMMIT_RMIN = 400; // the summit loop is at least this far from the mountain's middle (clear of the peaks)
+const SUMMIT_RMIN = 400;
+const SUMMIT_RMAX = 760; // ...and at most this // the summit loop is at least this far from the mountain's middle (clear of the peaks)
 function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
   const LOOP_R = LOOP_R_, LOOP_RS = LOOP_RS_;
   // the legs curve apart (radius LOOP_RS) until they meet the loop's circle (centre on the line, beyond
