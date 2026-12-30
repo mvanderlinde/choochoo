@@ -11,7 +11,7 @@
 // line). Edges are built as the train comes near them and taken away again once it's gone by.
 import * as THREE from 'three';
 import { TrackNetwork, Edge, grandSpans } from './tracks.js';
-import { findSpans, rightOf, TUNNEL_ABOVE, BRIDGE_BELOW } from './structures.js';
+import { findSpans, rightOf, tunnelAbove, BRIDGE_BELOW } from './structures.js';
 import { mulberry32, carvers, naturalHeight } from './heights.js';
 import { GRAND_PIECE } from './plan.js';
 import { CELL, planCell } from './plancell.js';
@@ -194,7 +194,7 @@ export class PlannedNetwork extends TrackNetwork {
     // (no tunnel or bridge by a station: the ground round it is levelled to its platform, stations.js,
     // and the track's cutting or bank carries on from there)
     const at = station ? nearestAlong(a, station) : null;
-    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > TUNNEL_ABOVE ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null });
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null });
     if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;

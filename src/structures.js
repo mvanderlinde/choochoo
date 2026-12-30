@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { naturalHeight, WATER_Y } from './heights.js';
+import { naturalHeight, WATER_Y, mountainMask, massifUp, smooth, mix } from './heights.js';
 import { stoneTexture } from './textures.js';
 
 // Tunnels and bridges. Where the land rises well above the track the mountain is kept and the
@@ -8,7 +8,11 @@ import { stoneTexture } from './textures.js';
 
 const V3 = THREE.Vector3;
 export const rightOf = (t) => new V3(-t.z, 0, t.x).normalize();
-export const TUNNEL_ABOVE = 10;  // land this much above the track -> tunnel
+// land this much above the track -> tunnel. Up in the mountains that's soon (a tunnel through the
+// mountainside); anywhere else the line cuts through the hills in a cutting, and only goes into a
+// tunnel under a really big hill (tunnels are dull: little ones want to see where they're going)
+const TUNNEL_ABOVE = 10, TUNNEL_ABOVE_LOW = 35;
+export const tunnelAbove = (x, z) => mix(TUNNEL_ABOVE_LOW, TUNNEL_ABOVE, smooth(0.15, 0.4, Math.max(mountainMask(x, z), massifUp(x, z))));
 export const BRIDGE_BELOW = 6;   // land this much below the track -> bridge
 const MIN_SPAN = 30;      // shorter tunnels/bridges in the middle of an edge are just cut/filled
 const ARCH_R = 3.6, ARCH_Y = 3.2; // tunnel arch: walls up to ARCH_Y, then a half circle
@@ -41,7 +45,7 @@ export function findSpans(e, opts) {
   for (let d = 0; ; d = Math.min(d + 2, e.length)) {
     e.pointAt(d, p);
     const diff = naturalHeight(p.x, p.z) - p.y;
-    let type = diff > TUNNEL_ABOVE ? 'tunnel' : diff < -BRIDGE_BELOW ? 'bridge' : null;
+    let type = diff > tunnelAbove(p.x, p.z) ? 'tunnel' : diff < -BRIDGE_BELOW ? 'bridge' : null;
     const open = diff < 0; // (no joining two tunnels across a dip where the land falls below the line)
     if (opts.branch && d < 70) type = null; // keep junctions in the open
     if (opts.open && d > opts.open[0] && d < opts.open[1]) type = null; // (a planned line's station: the ground's levelled round it)
