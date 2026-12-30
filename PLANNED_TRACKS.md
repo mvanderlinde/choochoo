@@ -10,6 +10,9 @@ track; add `?tracks=grown` to the address for the original.
   for each seed, as the game does, and lists tunnels and bridges over dry land in gentle country
   (and whether a bridge is a hump: up and back down again), and cuttings that dip to the water (they'd
   flood). Takes a minute or two.
+- **Check the quarries:** `tools/quarries.html?from=1&to=10&km=25` rides both tracks and checks each
+  quarry it goes into (its station, its work sites, and how the track gets through). Rides go into
+  few quarries (three in 250 km on the grown track).
 - **Check the level crossings:** `tools/crossings.html?from=1&to=10&km=25` rides both tracks as
   `ride.html` does and checks every road it passes.
 - **Ride it as a measurement:** `tools/ride.html?from=1&to=10&km=25` rides the original track and the
@@ -77,7 +80,14 @@ track; add `?tracks=grown` to the address for the original.
     best spot is where that moves the line least (then on even ground, near the middle of the line).
     Each spot is tried out in full, and only taken if the line's switches can climb to and from it
     through its corridor and its heights come out level through it. The train can come to a station
-    either way along its line, and it keeps its name if it's built again.
+    either way along its line, and it keeps its name if it's built again. In the game there's no tunnel
+    or bridge within 120 m of a station: the ground round it is levelled to its platform.
+  - A line through the middle of a **quarry** has its station there, before anything else (as on the
+    grown track, where a quarry always has one). A quarry's station has site cabins and heaps round it,
+    not a town, and the quarry's walls are stepped, so it can be on rougher ground (28 m), in a deeper
+    cutting (25 m) or on a higher bank (10 m), closer to the strip's sides (80 m), and move the line
+    further (10 m). The quarry's work sites, with their trucks and diggers, are the grown track's;
+    a site whose pad the track crosses doesn't get going.
 - **Grand bridges** are part of the plan too (`grandSpots` and `pickStop` in `plan.js`): a line with no
   depot or station gets one if there's a spot for it. The bridge is over a wide river (with ships) or a
   six-lane highway, a straight corridor across the line that's carved into the land (`crossings.js`).
@@ -137,6 +147,11 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
 - **The game's track can be a little steeper than planned for a few metres** (up to 19% where the plan
   has 18%): it draws a smooth curve through the planned points, which overshoots slightly where the
   grade changes.
+- **About half the quarries a line goes through have a station** (6 of 12 in ten worlds; the grown
+  track's always do): the other lines climb steeply through the quarry, or have no straight stretch
+  there. Most of the track in quarries is up on the stepped walls or across the pits on bridges,
+  rather than along the pit floors as on the grown track (it looks fine: the work sites are in view
+  below). 8 of 109 work sites have track across their pads, so don't get going.
 - **Fewer stations in the mountains**: a mountain world (seed 8) has one every 25 km of riding, as
   straight, level stretches with room for a town are rare on mountainsides. Mountain (ski village)
   stations, with their chairlift, haven't been looked at on planned track yet.

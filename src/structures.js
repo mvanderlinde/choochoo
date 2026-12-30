@@ -44,6 +44,7 @@ export function findSpans(e, opts) {
     let type = diff > TUNNEL_ABOVE ? 'tunnel' : diff < -BRIDGE_BELOW ? 'bridge' : null;
     const open = diff < 0; // (no joining two tunnels across a dip where the land falls below the line)
     if (opts.branch && d < 70) type = null; // keep junctions in the open
+    if (opts.open && d > opts.open[0] && d < opts.open[1]) type = null; // (a planned line's station: the ground's levelled round it)
     // A tunnel or bridge may only run right from the start of an edge if it carries on from the
     // previous edge. Otherwise start it a little way in, so it gets its portal / abutment.
     if (d < 12 && type && type !== opts.prevEnd) type = null;

@@ -188,17 +188,16 @@ export class PlannedNetwork extends TrackNetwork {
     a.to = to; b.to = back[1];
     // (a bridge or tunnel at the start carries on from the piece before: they meet at the same point)
     const n0 = naturalHeight(p[0].x, p[0].z) - p[0].y;
-    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > TUNNEL_ABOVE ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null });
+    // (no tunnel or bridge by a station: the ground round it is levelled to its platform, stations.js,
+    // and the track's cutting or bank carries on from there)
+    const at = station ? nearestAlong(a, station) : null;
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > TUNNEL_ABOVE ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null });
     if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
     if (station) {
       // (how far along each way it is: the nearest point of the drawn track to the planned spot)
-      const v = new V3();
-      let best = 0, bd = Infinity;
-      for (let d = 0; d <= a.length; d += 2) { a.pointAt(d, v); const dd = (v.x - station.x) ** 2 + (v.z - station.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
-      for (let d = best - 2; d <= best + 2; d += 0.1) { a.pointAt(d, v); const dd = (v.x - station.x) ** 2 + (v.z - station.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
-      a.wantsStation = true; a.stationAt = best; b.stationAt = a.length - best;
+      a.wantsStation = true; a.stationAt = at; b.stationAt = a.length - at;
       a.stationSeed = hash(id) ^ this.seed;
     }
     if (depot) { a.wantsDepot = true; a.depotSide = depot.side; a.depotSeed = hash(id) ^ this.seed; }
@@ -367,4 +366,14 @@ function bare(f) {
   carvers.clear();
   try { return f(); } finally { for (const c of kept) carvers.add(c); }
 }
+// How far along edge e is the nearest point of its track to p.
+function nearestAlong(e, p) {
+  const v = new V3();
+  let best = 0, bd = Infinity;
+  for (let d = 0; d <= e.length; d += 2) { e.pointAt(d, v); const dd = (v.x - p.x) ** 2 + (v.z - p.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
+  for (let d = best - 2; d <= best + 2; d += 0.1) { e.pointAt(d, v); const dd = (v.x - p.x) ** 2 + (v.z - p.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
+  return best;
+}
+const STATION_OPEN = 120; // (no tunnel or bridge this far either side of a station: its platform and the easing either side)
+
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }

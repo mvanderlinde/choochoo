@@ -895,7 +895,13 @@ const STOPS = {
 const ST_ROOM = 120;  // a station is this far from its strip's sides (its town; the next line is another MARGIN beyond)
 const ST_TOWN = 95;   // (its town: on fairly even, dry ground)
 const DEPOT_YARD = [180, 125]; // a depot's yard, and the ground flattened round it: this far along the line either way, and out to one side
+// A quarry's station (see stopSpots and pickStop) has site cabins and heaps round it, out to ~65 m,
+// not a town: it needs less room, and can be on rougher ground, in a deeper cutting or on a higher bank
+// (the game levels the ground round it), and move the line further.
+const QUARRY_ROOM = 80, QUARRY_ROUGH = 28, QUARRY_DEV = 10, QUARRY_CUT = 25, QUARRY_FILL = 10;
 const STOP_DEV = 5;   // (levelling it moves the line no more than this, where it would have been)
+// in the middle of a quarry (where the grown track always has a station)
+const inQuarry = (x, z) => (biomeWeights(x, z).w.quarry ?? 0) > 0.75;
 // Where a point s along a route is: [x, z], and which way the route's heading there: [tx, tz].
 function along(r, s) {
   const S = r.S, pts = r.pts;
@@ -921,7 +927,8 @@ function stopSpots(l, kind) {
   const summit = (x, z, pad) => l.sides.some((M) => M.mountain && M.reserve !== undefined && Math.hypot(x - M.x, z - M.z) < M.reserve + pad);
   for (let c = K.end; c <= L - K.end; c += 8) {
     const [x, z, tx, tz] = along(r, c);
-    if (kind === 'station' && (kite.some(([a, b]) => distSeg(x, z, a, b) < ST_ROOM) || summit(x, z, ST_ROOM))) continue;
+    const q = kind === 'station' && inQuarry(x, z), room = q ? QUARRY_ROOM : ST_ROOM;
+    if (kind === 'station' && (kite.some(([a, b]) => distSeg(x, z, a, b) < room) || summit(x, z, room))) continue;
     if (kind === 'depot' && mountainness(x, z) > 0.2) continue;
     // straight: the stretch through it bends no more than so far off its chord
     let bent = false;
@@ -934,10 +941,13 @@ function stopSpots(l, kind) {
     }
     if (bent) continue;
     // a level the land along it allows (a cutting or an embankment, not a tunnel or a bridge)
+    // (a quarry's station can be in a deep cutting, or on a high bank: the game levels the ground round
+    // a station to its platform, and the quarry's stepped walls rarely let a level within the usual)
+    const cut = q ? QUARRY_CUT : CUT, fill = q ? QUARRY_FILL : FILL;
     let lo = BED_Y, hi = Infinity;
     for (let d = -K.flat; d <= K.flat; d += 8) {
       const [px, pz] = along(r, c + d), n = naturalHeight(px, pz);
-      lo = Math.max(lo, n - CUT + 1.5); hi = Math.min(hi, n + FILL - 1.5);
+      lo = Math.max(lo, n - cut + 1.5); hi = Math.min(hi, n + fill - 1.5);
     }
     if (lo > hi) continue;
     if (kind === 'station') {
@@ -945,7 +955,7 @@ function stopSpots(l, kind) {
       const ground = [];
       for (const rr of [ST_TOWN / 2, ST_TOWN]) for (let a = 0; a < 12; a++) ground.push(naturalHeight(x + Math.sin(a * 0.5236) * rr, z + Math.cos(a * 0.5236) * rr));
       if (Math.min(...ground) < WATER_Y + 1) continue;
-      out.push({ s: c, x, z, lo, hi, ground });
+      out.push({ s: c, x, z, lo, hi, ground, quarry: q });
       continue;
     }
     // a depot: its yard on one side or the other, inside the strip (so clear of every other line), clear
@@ -1102,12 +1112,15 @@ function pickStop(l, Ip, Iq, a0, b0) {
   r.station = null; r.depot = null; r.grand = null;
   const roll = hash(0, 3, 5, hashStr(l.id) ^ l.seed)();
   const kinds = [];
+  // (a line through a quarry has its station there before anything else, as on the grown track)
+  if (r.pts.some((p, i) => i % 4 === 0 && inQuarry(p.x, p.z))) kinds.push('quarry');
   if (roll < STOPS.depot.chance) kinds.push('depot');
   if (hash(0, 5, 3, hashStr(l.id) ^ l.seed)() < STOPS.station.chance) kinds.push('station');
   if (hash(0, 4, 9, hashStr(l.id) ^ l.seed)() < GRAND.chance) kinds.push('grand');
   let base = null;
-  for (const kind of kinds) {
-    const K = STOPS[kind], spots = kind === 'grand' ? grandSpots(l) : stopSpots(l, kind), S = r.S, L = S[S.length - 1];
+  for (const k of kinds) {
+    const kind = k === 'quarry' ? 'station' : k, S = r.S, L = S[S.length - 1], K = STOPS[kind];
+    const spots = kind === 'grand' ? grandSpots(l) : stopSpots(l, kind).filter((sp) => k !== 'quarry' || sp.quarry);
     if (!spots.length) continue;
     if (!base) { base = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z })); lineHeights(r, a0, b0, null, base); }
     const tried = [];
@@ -1125,7 +1138,9 @@ function pickStop(l, Ip, Iq, a0, b0) {
       for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= K.flat) win.push(base[i].y);
       const y = clampTo(win.reduce((t, v) => t + v, 0) / win.length, [sp.lo, sp.hi]);
       const dev = Math.max(...win.map((v) => Math.abs(v - y))), rough = Math.max(...sp.ground.map((n) => Math.abs(n - y)));
-      if (dev > STOP_DEV || rough > K.rough) continue;
+      // (a quarry's station has site cabins and heaps round it, not a town, and the quarry's walls are
+      // stepped: it can be on rougher ground, and move the line further)
+      if (dev > (sp.quarry ? QUARRY_DEV : STOP_DEV) || rough > (sp.quarry ? QUARRY_ROUGH : K.rough)) continue;
       // the line's heights through it: level, then easing into the grade it may have there
       const bands = [];
       let ok = true;
@@ -1133,7 +1148,7 @@ function pickStop(l, Ip, Iq, a0, b0) {
         const d = Math.abs(S[i] - sp.s);
         if (d <= K.flat) { bands.push([i, [y, y]]); continue; }
         if (d >= K.flat + K.ease) continue;
-        const g = 0.5 * r.G[i] * (d - K.flat) ** 2 / K.ease, [blo, bhi] = corridor(r.nat[i], r.pre[i]);
+        const g = 0.5 * r.G[i] * (d - K.flat) ** 2 / K.ease, [blo, bhi] = sp.quarry ? [BED_Y, Infinity] : corridor(r.nat[i], r.pre[i]); // (a quarry's station: in its levelled ground still)
         const b = [Math.max(blo, y - g), Math.min(bhi, y + g)];
         if (b[0] > b[1]) ok = false; else bands.push([i, b]);
       }
