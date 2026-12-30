@@ -110,6 +110,7 @@ export class Terrain {
     for (let d = 0; d <= e.length + 39; d += 40) { e.pointAt(Math.min(d, e.length), v); this.markDirtyArea(v.x, v.z, 75); }
   }
 
+  // (builds at most budget chunks, nearest first; returns how many are still to build)
   update(pos, budget) {
     const pcx = Math.floor(pos.x / C), pcz = Math.floor(pos.z / C);
     const todo = [];
@@ -127,6 +128,7 @@ export class Terrain {
     for (const [k, ch] of this.chunks) {
       if (Math.abs(ch.cx - pcx) > R + 1 || Math.abs(ch.cz - pcz) > R + 1) this.disposeChunk(k);
     }
+    return Math.max(0, todo.length - budget);
   }
 
   disposeChunk(k) {

@@ -114,6 +114,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/audio.js`: horn, chuffing, bell (synthesized, no audio files)
 - `src/settings.js`: the Quality and Stimulation settings (and what each level changes) and the PIN, kept in the browser
 - `src/menu.js`: the start screen's Play and Settings buttons, the settings dialog and its PIN keypad
+- `src/loading.js`: the loading screen (in `index.html`): a little railway the engine rides along as the world is built, and what's happening (planning the railway, laying the track, growing the hills and trees, warming up the engine)
 - `src/minimap.js`: the round minimap in the corner (track, the way the train is going, stations, depots, water and biomes), toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
 - `manifest.webmanifest`, `sw.js` and `icons/`: what lets the game be added to the home screen as an app: its name, icon (`icons/icon.svg`, with PNGs rendered from it) and the offline copy (network first, falling back to the last version fetched)

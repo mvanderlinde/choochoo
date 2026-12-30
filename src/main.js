@@ -19,6 +19,7 @@ import { Minimap } from './minimap.js';
 import { CrossingManager, STYLES } from './crossings.js';
 import { quality, stim, settings } from './settings.js';
 import { startMenu } from './menu.js';
+import { loading } from './loading.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
@@ -53,8 +54,12 @@ setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome
 // The railway is planned for the whole world up front (planned.js); ?tracks=grown has the original
 // track instead, grown out from the train (tracks.js)
 const planned = new URLSearchParams(location.search).get('tracks') !== 'grown';
+// (the loading screen says what's happening, and moves its bar on, as the world is built: loading.js)
+if (planned) loading.phase(0.1, 0.5, 'Planning the railway…');
 const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
-if (planned) await net.ready; // (the plan for round the start, from the background worker)
+if (planned) { net.onReady = (done, total) => loading.step(done / total); await net.ready; } // (the plan for round the start, from the background workers)
+loading.phase(planned ? 0.5 : 0.1, planned ? 0.62 : 0.3, 'Laying the track…');
+await loading.frame();
 const stations = new StationManager(scene, seed);
 const roads = new Roads(scene, net, stations, seed + 1);
 const terrain = new Terrain(scene, net, stations, roads);
@@ -107,9 +112,18 @@ if (startDp) {
   startDp.shut = startDp.shutTarget = 1;
 } else train = new Train(scene, net, firstEdge, firstEdge.stationAt !== undefined ? Math.max(60, firstEdge.stationAt - 160) : firstEdge.length / 2); // (no room for the depot: just on the line; before its station, if it has one)
 net.expand(train.edge, train.d);
+loading.phase(planned ? 0.62 : 0.3, 0.95, 'Growing the hills and trees…');
+await loading.frame();
 const world = createWorld(scene);
 const farLand = new FarLand(scene);
-terrain.update(train.loco.group.position, Infinity);
+// (the land round the train, a piece at a time, letting the loading screen show between)
+for (let total = 0, t = performance.now(); ;) {
+  const left = terrain.update(train.loco.group.position, 1);
+  total ||= left + 1;
+  loading.step(1 - left / total);
+  if (!left) break;
+  if (performance.now() - t > 40) { await loading.frame(); t = performance.now(); }
+}
 const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
@@ -667,6 +681,11 @@ let ended = false;
 const clock = new THREE.Clock();
 let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, yard = null;
 updateCamera(0, true);
+// (the shaders, before the first frame: then the loading screen fades away to show the world)
+loading.phase(0.95, 1, 'Warming up the engine…');
+await loading.frame();
+try { await renderer.compileAsync(scene, camera); } catch { /* compiled on the first frame instead */ }
+let shown = false;
 
 renderer.setAnimationLoop(() => {
   if (paused || ended) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
@@ -732,4 +751,5 @@ renderer.setAnimationLoop(() => {
   sun.target.position.copy(lp);
   window.game.debugCamera?.(camera); // console hook for looking around while testing
   renderer.render(scene, camera);
+  if (!shown) { shown = true; loading.done(); }
 });

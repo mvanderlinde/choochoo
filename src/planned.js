@@ -46,12 +46,13 @@ export class PlannedNetwork extends TrackNetwork {
       }
     } catch { this.workers = []; }
     this.queue = [];
-    this.ready = this.need(0, 0, CELL * 0.8).then(() => undefined);
+    // (onReady(done, total): how many of the squares round the start are in yet, for the loading screen)
+    this.ready = this.need(0, 0, CELL * 0.8, (done, total) => this.onReady?.(done, total)).then(() => undefined);
   }
 
   // ---------- the plan, a square at a time ----------
-  // (resolves once every square within r of (x, z) is in)
-  need(x, z, r) {
+  // (resolves once every square within r of (x, z) is in; each(done, total) as each one comes in)
+  need(x, z, r, each = null) {
     const out = [];
     for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
       for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
@@ -67,6 +68,8 @@ export class PlannedNetwork extends TrackNetwork {
     }
     this.queue.sort((a, b) => a.d - b.d);
     this.pump();
+    let n = 0;
+    if (each) for (const p of out) p.then(() => each(++n, out.length));
     return Promise.all(out);
   }
   pump() {
