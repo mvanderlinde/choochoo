@@ -90,7 +90,10 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/biomes.js`: the biome regions (jittered cells with blended borders) and the ocean coastlines
 - `src/heights.js`: the endless height field built from the biomes (hills, peaks, swamp pools, beaches, lakes), the line's height and the climate
 - `src/flora.js`: trees, plants and props for each biome, and which grow where
-- `src/tracks.js`: endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs; never steeper than `GRADE`, and in the mountains it steers across the slopes to climb (and go round the top, and back down)
+- `src/plan.js`: the railway planned for the whole world from the seed (junctions, lines routed over the land, their heights, stations, depots and grand bridges); see `PLANNED_TRACKS.md`
+- `src/plancell.js`, `src/planworker.js`: the plan worked out a 3 km square at a time, in a background worker
+- `src/planned.js`: the planned railway turned into the track the train rides (the game's track)
+- `src/tracks.js`: the original track (`?tracks=grown`): endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs; never steeper than `GRADE`, and in the mountains it steers across the slopes to climb (and go round the top, and back down)
 - `src/terrain.js`: 200 m terrain tiles built around the train, each with biome-coloured ground, plants, rocks, lighthouses and town buildings
 - `src/structures.js`: tunnels (portals and lining) and bridges (deck, piers and abutments), and where they go
 - `src/farland.js`: the far-off land beyond the terrain tiles, about 10 km across and much less detailed, rebuilt round the train a few rows a frame and sunk out of sight under the tiles

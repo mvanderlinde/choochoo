@@ -1,7 +1,8 @@
 # Planned tracks
 
-The railway can be planned for the whole world up front from the seed (`src/plan.js`), instead of
-grown out from the train piece by piece (`src/tracks.js`). Planned lines can't cross.
+The railway is planned for the whole world up front from the seed (`src/plan.js`), instead of grown
+out from the train piece by piece (`src/tracks.js`). Planned lines can't cross. This is the game's
+track; add `?tracks=grown` to the address for the original.
 
 - **See it from above:** `tools/plan.html?seed=3&km=12` (add `&color=height` to colour track by height).
   The panel on the right measures crossings, failed lines, grades, tunnels, summit loops and more.
@@ -13,7 +14,7 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   planned track for 25 km on each seed, turning left or right at random, and measures what the train
   goes over (`&mode=planned` or `&mode=grown` for just one). This is the measure to trust: it sees the
   joins between lines and junction curves, which measuring each piece on its own misses.
-- **Ride it:** add `?tracks=planned` to the game's address. The plan is worked out a 3 km square at a
+- **Ride it:** it's the game's track. The plan is worked out a 3 km square at a
   time in a background worker (`src/planworker.js`, `src/plancell.js`) and turned into track by
   `src/planned.js`. The ride starts asleep in a depot near the middle of the world, as on the grown
   track.

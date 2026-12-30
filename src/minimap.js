@@ -7,7 +7,7 @@ import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 // each way. M toggles it (remembered between visits).
 // Only track the train has come along or can still reach is drawn: a branch not taken drops off the
 // map as soon as the train passes its junction (in the 3D world it stays until it's far away), as it's
-// a dead end. Planned track (?tracks=planned) has none, so all of it is drawn.
+// a dead end. Planned track (the default) has none, so all of it is drawn.
 // AHEAD is kept small enough that the map never shows track being generated, or the end of the
 // track that's been generated so far: rides measured with the map's shape put the nearest of those
 // at about 820 m (on winding lowland track), so 700 m leaves a margin.

@@ -50,9 +50,9 @@ const keptSeed = (() => { try { const s = sessionStorage.getItem('choochoo.seed'
 const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(keptSeed) || Math.floor(Math.random() * 1e9);
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
-// ?tracks=planned: the railway planned for the whole world up front (planned.js), instead of grown
-// out from the train
-const planned = new URLSearchParams(location.search).get('tracks') === 'planned';
+// The railway is planned for the whole world up front (planned.js); ?tracks=grown has the original
+// track instead, grown out from the train (tracks.js)
+const planned = new URLSearchParams(location.search).get('tracks') !== 'grown';
 const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
 if (planned) await net.ready; // (the plan for round the start, from the background worker)
 const stations = new StationManager(scene, seed);

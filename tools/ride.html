@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Ride check</title>
 <style>body { font: 13px system-ui, sans-serif; margin: 16px; } td, th { padding: 2px 8px; text-align: right; } iframe { width: 480px; height: 300px; border: 0; }</style>
-<p>Rides the game's track (original, or <code>?tracks=planned</code>) for <code>km</code> km on each seed,
+<p>Rides the game's track (planned, or the original with <code>?tracks=grown</code>) for <code>km</code> km on each seed,
 taking left or right at random at each junction, and measures what the train goes over.
 <code>?mode=grown|planned|both&amp;from=1&amp;to=10&amp;km=25</code></p>
 <table id="out"><tr><th>track</th><th>seed</th><th>km</th><th>gentle km</th><th>ups &amp; downs / km (gentle)</th><th>steeper than 6% (gentle)</th><th>steepest</th><th>tunnel</th><th>tunnels in gentle country</th><th>bridge over dry land</th><th>dead ends</th><th>km between stations</th><th>km between depots (to turn into)</th><th>km between grand bridges</th><th>ups &amp; downs on junction curves</th><th>s</th></tr></table>
@@ -61,7 +61,7 @@ for (const m of modes) {
     const t0 = performance.now();
     const f = document.createElement('iframe');
     document.getElementById('frame').replaceChildren(f);
-    f.src = `../?seed=${seed}&hour=11${m === 'planned' ? '&tracks=planned' : ''}`;
+    f.src = `../?seed=${seed}&hour=11${m === 'grown' ? '&tracks=grown' : ''}`;
     for (let i = 0; i < 1200 && !f.contentWindow?.game; i++) await sleep(50);
     await sleep(500);
     const r = { mode: m, seed, ...(await ride(f.contentWindow, seed)), s: (performance.now() - t0) / 1000 };

@@ -1,4 +1,4 @@
-// The planned railway in the game (?tracks=planned): the track the train rides, built from the plan
+// The planned railway in the game (the default; ?tracks=grown for the original): the track the train rides, built from the plan
 // (plan.js, worked out a square at a time by plancell.js in a background worker) instead of grown
 // out from the train (tracks.js). It's a TrackNetwork, so the rest of the game sees the same kinds of
 // edges and nodes: only the building of them is different. A line's station is in the plan too (the
