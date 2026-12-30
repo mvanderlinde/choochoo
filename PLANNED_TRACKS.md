@@ -15,7 +15,8 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   joins between lines and junction curves, which measuring each piece on its own misses.
 - **Ride it:** add `?tracks=planned` to the game's address. The plan is worked out a 3 km square at a
   time in a background worker (`src/planworker.js`, `src/plancell.js`) and turned into track by
-  `src/planned.js`. Not there yet: stations, depots (the ride starts out on the line) and grand bridges.
+  `src/planned.js`. Not there yet: depots (the ride starts out on the line, just before a station if its
+  line has one) and grand bridges.
   When grand bridges come, their rivers and highways reshape the land (`carvers` in `heights.js`), and
   the worker will need to know about them too, or it will plan over the land as it was.
 
@@ -56,6 +57,16 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
 
   A switch's height depends only on its own junction and its own line, so every square's plan has the
   same, and the line and the curves meet exactly.
+- **Stations** are part of the plan (`stationSpots` and `pickStation` in `plan.js`), settled with the
+  heights: at most one on each line, on a straight stretch at least 140 m from either switch, with room
+  for its town (120 m from the line's strip sides, so no other line comes within ~155 m, and clear of
+  summit loops) on dry, fairly even ground. The line is level for 60 m either side of the station's
+  middle (the platform, and the train stopped at it), easing into its grade over the next 60 m. It's
+  levelled at the height the line would be anyway, as near as the land lets it, and the best spot is
+  where that moves the line least (then on even ground, near the middle of the line). Each spot is
+  tried out in full, and only taken if the line's switches can climb to and from it through its
+  corridor and its heights come out level through it. The train can come to a station either way along
+  its line, and it keeps its name if it's built again.
 - A route that crosses over itself with less than 12 m between is tried again. Each background worker
   remembers the routes it has worked out, as most lines are in two or three squares' plans.
 - Each mountain is the middle of its own block. One junction on the line round it has a summit loop:
@@ -85,6 +96,10 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
 - **The game's track can be a little steeper than planned for a few metres** (up to 21% where the plan
   has 18%): it draws a smooth curve through the planned points, which overshoots slightly where the
   grade changes.
+- **More stations than the original track, and fewer in the mountains**: riding, one every 1.6 km
+  (the original: every 2.5 km); a mountain world (seed 8) has one every 8 km, as straight, level
+  stretches with room for a town are rare on mountainsides. Mountain (ski village) stations, with
+  their chairlift, haven't been looked at on planned track yet.
 - **Planning is about 1.3x slower** than it was before the gentle-country fixes (the game starts about
   a second later, in 3-5 s).
 - **A few mountain lines can't be routed at all** and are left out (seed 5 `1,-1|1,0`, seed 10
@@ -98,13 +113,18 @@ Riding 25 km on each of seeds 1-10 (`tools/ride.html`):
 
 | | Original | Planned |
 |---|---|---|
-| Ups and downs per km (gentle country) | 0.89 | 0.88 |
-| Track steeper than 6% (gentle country) | 2.9% | 4.8% |
-| Steepest (as the game draws it) | 62% | 21% |
-| Track in tunnel | 18% | 5% |
-| Tunnels in gentle country | 76 | 2 |
-| Bridges over dry land | 12% | 6% |
+| Ups and downs per km (gentle country) | 0.95 | 0.86 |
+| Track steeper than 6% (gentle country) | 4.3% | 4.9% |
+| Steepest (as the game draws it) | 57% | 21% |
+| Track in tunnel | 15% | 5% |
+| Tunnels in gentle country | 96 | 2 |
+| Bridges over dry land | 8.5% | 6% |
 | Dead ends | 0 | 0 |
+| Distance between stations | 2.5 km | 1.6 km |
+
+(The original track's numbers vary a little from run to run: the last run before this one had 0.89 ups
+and downs per km, 2.9% steeper than 6%, 62% steepest, 18% tunnel, 76 gentle tunnels and 12% dry
+bridges. The planned track's are the same every time.)
 
 The planned track is allowed up to 14% in gentle country (the original keeps to 10%), and its lines
 can't cross.

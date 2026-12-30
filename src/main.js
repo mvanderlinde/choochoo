@@ -51,7 +51,7 @@ const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
 // ?tracks=planned: the railway planned for the whole world up front (planned.js), instead of grown
-// out from the train (work in progress: no stations, depots or grand bridges on it yet)
+// out from the train (work in progress: no depots or grand bridges on it yet)
 const planned = new URLSearchParams(location.search).get('tracks') === 'planned';
 const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
 if (planned) await net.ready; // (the plan for round the start, from the background worker)
@@ -104,7 +104,7 @@ if (startDp) {
   startDp.visit = { choice: 'sleep', painted: new Set(), sleep: 'waiting' };
   startDp.fan.pick = R;
   startDp.shut = startDp.shutTarget = 1;
-} else train = new Train(scene, net, firstEdge, firstEdge.length / 2); // (no room for the depot: just on the line)
+} else train = new Train(scene, net, firstEdge, firstEdge.stationAt !== undefined ? Math.max(60, firstEdge.stationAt - 160) : firstEdge.length / 2); // (no room for the depot: just on the line; before its station, if it has one)
 net.expand(train.edge, train.d);
 const world = createWorld(scene);
 const farLand = new FarLand(scene);
@@ -296,7 +296,7 @@ function stationAhead() {
   for (const { edge, start } of train.routeAhead(350)) {
     const st = edge.station;
     if (!st || st.served) continue;
-    const dist = start + edge.length / 2;
+    const dist = start + (edge.stationAt ?? edge.length / 2);
     if (dist > -60 && dist < 350) return { st, dist };
   }
   return null;

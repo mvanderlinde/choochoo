@@ -1,7 +1,8 @@
 // The planned railway in the game (?tracks=planned): the track the train rides, built from the plan
 // (plan.js, worked out a square at a time by plancell.js in a background worker) instead of grown
 // out from the train (tracks.js). It's a TrackNetwork, so the rest of the game sees the same kinds of
-// edges and nodes: only the building of them is different.
+// edges and nodes: only the building of them is different. A line's station is in the plan too (the
+// train can come to it either way along the line: stationAt is how far along each way's edge it is).
 //
 // Every piece of the plan (a line, a curve through a junction, a loop) can be ridden either way, so
 // each becomes two edges, one each way (only the first gets drawn). The nodes are the switches where
@@ -128,7 +129,8 @@ export class PlannedNetwork extends TrackNetwork {
   }
 
   // A piece of the plan as an edge from node `from` (and, the other way, to it): drawn the first way.
-  piece(id, pts, from, to, back) {
+  // (station: a line's station, from the plan: built by main.js, via onEdgeAdded)
+  piece(id, pts, from, to, back, station = null) {
     let pair = this.pieces.get(id);
     if (pair) return pair;
     const p = pts.map(([x, y, z]) => new V3(x, y, z)), q = p.map((v) => v.clone()).reverse();
@@ -137,6 +139,15 @@ export class PlannedNetwork extends TrackNetwork {
     a.spans = findSpans(a, {});
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
+    if (station) {
+      // (how far along each way it is: the nearest point of the drawn track to the planned spot)
+      const v = new V3();
+      let best = 0, bd = Infinity;
+      for (let d = 0; d <= a.length; d += 2) { a.pointAt(d, v); const dd = (v.x - station.x) ** 2 + (v.z - station.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
+      for (let d = best - 2; d <= best + 2; d += 0.1) { a.pointAt(d, v); const dd = (v.x - station.x) ** 2 + (v.z - station.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
+      a.wantsStation = true; a.stationAt = best; b.stationAt = a.length - best;
+      a.stationSeed = hash(id) ^ this.seed;
+    }
     pair = [a, b];
     this.pieces.set(id, pair);
     // (only the first is drawn and found by nearest(): the other is the same rails)
@@ -170,7 +181,7 @@ export class PlannedNetwork extends TrackNetwork {
         // (a junction's lines always come with it)
         const l = this.lineAt.get(a.key);
         if (l) {
-          const [f, r] = this.piece(l.id, l.pts, this.node(l.from, 'out'), this.node(l.to, 'in'), [this.node(l.to, 'out'), this.node(l.from, 'in')]);
+          const [f, r] = this.piece(l.id, l.pts, this.node(l.from, 'out'), this.node(l.to, 'in'), [this.node(l.to, 'out'), this.node(l.from, 'in')], l.station);
           outs.push(l.from === a.key ? f : r);
         }
       }

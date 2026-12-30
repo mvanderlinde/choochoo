@@ -55,7 +55,7 @@ export function planCell(seed, [ci, cj]) {
     });
     for (const a of v.arms) if (live(a)) {
       const l = a.line;
-      if (!outLines.has(l.id)) outLines.set(l.id, { id: l.id, from: key(l.p, l.armP), to: key(l.q, l.armQ), pts: l.route.pts.map(pt) });
+      if (!outLines.has(l.id)) outLines.set(l.id, { id: l.id, from: key(l.p, l.armP), to: key(l.q, l.armQ), pts: l.route.pts.map(pt), station: l.route.station ? { x: l.route.station.x, z: l.route.station.z, y: l.route.station.y } : null });
     }
   }
   return { verts, lines: [...outLines.values()] };

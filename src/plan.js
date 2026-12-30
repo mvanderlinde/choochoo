@@ -772,7 +772,9 @@ export function settleHeights(lines) {
     let a = clampTo(l.route.free[0], Ip), b = clampTo(l.route.free[1], Iq);
     if (a - b > C) { a = Math.max(Ip[0], b + C); if (a - b > C) b = Math.min(Iq[1], a - C); if (a - b > C) { const m = (a + b) / 2; a = m + C / 2; b = m - C / 2; } }
     if (b - a > C) { b = Math.max(Iq[0], a + C); if (b - a > C) a = Math.min(Ip[1], b - C); if (b - a > C) { const m = (a + b) / 2; b = m + C / 2; a = m - C / 2; } }
-    l.armP.fy = a; l.armQ.fy = b;
+    // (and a station, if there's a spot for one: which may move them)
+    const st = pickStation(l, Ip, Iq, a, b);
+    l.armP.fy = st ? st.a : a; l.armQ.fy = st ? st.b : b;
   }
   for (const l of lines) if (l.route) lineHeights(l.route, l.armP.fy, l.armQ.fy);
 }
@@ -815,10 +817,15 @@ function lowest(v, a) {
   }
   return (a.lowest = lo);
 }
-const bandsOf = (r) => r.pre.map((y, i) => corridor(r.nat[i], y));
+// (each point's corridor; and level through the line's station, if it has one)
+const bandsOf = (r, st = r.station) => {
+  const band = r.pre.map((y, i) => corridor(r.nat[i], y));
+  if (st) for (const [i, b] of st.bands) band[i] = b;
+  return band;
+};
 // A line's heights with its ends free: as if it carried on, mirrored, past each end.
-function freeEnds(r) {
-  const n = r.S.length, L = r.S[n - 1], band = bandsOf(r), S = [], B = [];
+function freeEnds(r, band = bandsOf(r, null)) {
+  const n = r.S.length, L = r.S[n - 1], S = [], B = [];
   for (let i = n - 1; i >= 1; i--) { S.push(-r.S[i]); B.push(band[i]); }
   for (let i = 0; i < n; i++) { S.push(r.S[i]); B.push(band[i]); }
   for (let i = n - 2; i >= 0; i--) { S.push(2 * L - r.S[i]); B.push(band[i]); }
@@ -827,9 +834,127 @@ function freeEnds(r) {
   const y = taut(S, B);
   return [y[n - 1], y[2 * n - 2]];
 }
+// ---------- stations ----------
+// A station sits on a straight, level stretch of a line, well away from its junctions, with room round
+// it for its town (which the game flattens: terrain.js) and nothing else there: no other line (they're
+// all outside this line's strip), and no summit loop. The line's heights are settled with it: level
+// through the platform and where the train stands at it, easing into the line's grade either side.
+// Only the line and its own junctions come into it, so every square's plan has the same station.
+const ST_FLAT = 60;   // level this far either side of the station's middle (the platform, and the train stopped at it)
+const ST_EASE = 60;   // ...then easing into the line's grade over this
+const ST_END = 140;   // at least this far along the line from either switch (clear of the junction and its curves)
+const ST_ROOM = 120;  // and this far from its strip's sides (the town; the next line is another MARGIN beyond)
+const ST_TOWN = 95;   // (the town round it: on fairly even, dry ground)
+const ST_ROUGH = 16;  // ...no more than this above or below the station
+const ST_DEV = 5;     // (and levelling it moves the line no more than this, where it would have been)
+// Where a point s along a route is: [x, z].
+function along(r, s) {
+  const S = r.S, pts = r.pts;
+  let lo = 0, hi = S.length - 1;
+  if (s <= 0) return [pts[0].x, pts[0].z];
+  if (s >= S[hi]) return [pts[hi].x, pts[hi].z];
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; }
+  const t = (s - S[lo]) / Math.max(1e-6, S[hi] - S[lo]);
+  return [mix(pts[lo].x, pts[hi].x, t), mix(pts[lo].z, pts[hi].z, t)];
+}
+// Every spot on a line where a station could go: straight, with room round it, and with a level the
+// land allows (between lo and hi) and the ground round it for its town (town: the land there).
+function stationSpots(l) {
+  const r = l.route;
+  if (r.spots) return r.spots;
+  const S = r.S, L = S[S.length - 1], out = [];
+  const kite = [[l.p, l.sides[0]], [l.sides[0], l.q], [l.q, l.sides[1]], [l.sides[1], l.p]];
+  for (let c = ST_END; c <= L - ST_END; c += 8) {
+    const [x, z] = along(r, c);
+    if (kite.some(([a, b]) => distSeg(x, z, a, b) < ST_ROOM)) continue;
+    if (l.sides.some((M) => M.mountain && M.reserve !== undefined && Math.hypot(x - M.x, z - M.z) < M.reserve + ST_ROOM)) continue;
+    // straight: the stretch through the station bends no more than 2 m off its chord (a 900 m radius)
+    const [x0, z0] = along(r, c - ST_FLAT - 10), [x1, z1] = along(r, c + ST_FLAT + 10), cl = Math.hypot(x1 - x0, z1 - z0);
+    let bent = false;
+    for (let d = -ST_FLAT; d <= ST_FLAT && !bent; d += 10) {
+      const [px, pz] = along(r, c + d);
+      if (Math.abs((px - x0) * (z1 - z0) - (pz - z0) * (x1 - x0)) / cl > 2) bent = true;
+    }
+    if (bent) continue;
+    // a level the land along it allows (a cutting or an embankment, not a tunnel or a bridge)
+    let lo = BED_Y, hi = Infinity;
+    for (let d = -ST_FLAT; d <= ST_FLAT; d += 8) {
+      const [px, pz] = along(r, c + d), n = naturalHeight(px, pz);
+      lo = Math.max(lo, n - CUT + 1.5); hi = Math.min(hi, n + FILL - 1.5);
+    }
+    if (lo > hi) continue;
+    // and dry ground round it for its town
+    const town = [];
+    for (const rr of [ST_TOWN / 2, ST_TOWN]) for (let a = 0; a < 12; a++) town.push(naturalHeight(x + Math.sin(a * 0.5236) * rr, z + Math.cos(a * 0.5236) * rr));
+    if (Math.min(...town) < WATER_Y + 1) continue;
+    out.push({ s: c, x, z, lo, hi, town });
+  }
+  return (r.spots = out);
+}
+// The line's station, if it has room for one: where it would be best, and its switches (within Ip and
+// Iq) can climb to and from it through the line's corridor. (a0, b0: where the switches would be
+// without one.) It's levelled where the line would be anyway, as near as the land lets it, so it
+// makes as little difference to the ride as it can: best where the line is nearly level already, on
+// even ground for its town, near the middle of the line. Each spot is tried out in full, and only taken
+// if the line's heights come out level through it. Returns where its switches are then, or null.
+function pickStation(l, Ip, Iq, a0, b0) {
+  const r = l.route, S = r.S, L = S[S.length - 1];
+  r.station = null;
+  const spots = stationSpots(l);
+  if (!spots.length) return null;
+  const base = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  lineHeights(r, a0, b0, null, base);
+  const tried = [];
+  for (const sp of spots) {
+    const win = [];
+    for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= ST_FLAT) win.push(base[i].y);
+    const y = clampTo(win.reduce((t, v) => t + v, 0) / win.length, [sp.lo, sp.hi]);
+    const dev = Math.max(...win.map((v) => Math.abs(v - y))), rough = Math.max(...sp.town.map((n) => Math.abs(n - y)));
+    if (dev > ST_DEV || rough > ST_ROUGH) continue;
+    // the line's heights through it: level, then easing into the grade it may have there
+    const bands = [];
+    let ok = true;
+    for (let i = 0; i < S.length && ok; i++) {
+      const d = Math.abs(S[i] - sp.s);
+      if (d <= ST_FLAT) { bands.push([i, [y, y]]); continue; }
+      if (d >= ST_FLAT + ST_EASE) continue;
+      const g = 0.5 * r.G[i] * (d - ST_FLAT) ** 2 / ST_EASE, [blo, bhi] = corridor(r.nat[i], r.pre[i]);
+      const b = [Math.max(blo, y - g), Math.min(bhi, y + g)];
+      if (b[0] > b[1]) ok = false; else bands.push([i, b]);
+    }
+    if (ok) tried.push({ s: sp.s, x: sp.x, z: sp.z, y, bands, score: 3 * dev + 0.5 * rough + 0.04 * Math.abs(sp.s - L / 2) });
+  }
+  tried.sort((a, b) => a.score - b.score);
+  for (const st of tried) {
+    const band = bandsOf(r, st), i0 = st.bands[0][0], i1 = st.bands[st.bands.length - 1][0];
+    const A = reach(r, band, i0, -1, Ip), B = reach(r, band, i1, 1, Iq);
+    if (!A || !B) continue;
+    const free = freeEnds(r, band), a = clampTo(free[0], A), b = clampTo(free[1], B);
+    const pts = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    lineHeights(r, a, b, st, pts);
+    if (st.bands.some(([i, [lo, hi]]) => lo === hi && Math.abs(pts[i].y - lo) > 0.02)) continue; // (the easing either side is smoothed a little: that's fine)
+    r.station = st;
+    return { a, b };
+  }
+  return null;
+}
+// Where a switch at the end of the line (dir -1: the start, 1: the end) can be, to climb to point i
+// through the corridor (within I): [lowest, highest], or null if nowhere.
+function reach(r, band, i, dir, I) {
+  const S = r.S, G = r.G, end = dir < 0 ? 0 : S.length - 1;
+  let lo = band[i][0], hi = band[i][1];
+  for (let k = i + dir; k !== end + dir; k += dir) {
+    const d = 0.97 * Math.abs(S[k] - S[k - dir]) * Math.max(G[k], G[k - dir]);
+    lo -= d; hi += d;
+    if (k !== end) { lo = Math.max(lo, band[k][0]); hi = Math.min(hi, band[k][1]); }
+    if (lo > hi) return null;
+  }
+  lo = Math.max(lo, I[0]); hi = Math.min(hi, I[1]);
+  return lo > hi ? null : [lo, hi];
+}
 // A line's heights between its switches' (no steeper anywhere than it may be there).
-function lineHeights(r, y0, y1) {
-  const pts = r.pts, last = pts.length - 1, S = r.S, Gp = r.G, band = bandsOf(r);
+function lineHeights(r, y0, y1, st = r.station, pts = r.pts) {
+  const last = pts.length - 1, S = r.S, Gp = r.G, band = bandsOf(r, st);
   band[0] = [y0, y0]; band[last] = [y1, y1];
   profile(pts, S, band, true);
   pts[0].y = y0; pts[last].y = y1;
