@@ -10,6 +10,8 @@ track; add `?tracks=grown` to the address for the original.
   for each seed, as the game does, and lists tunnels and bridges over dry land in gentle country
   (and whether a bridge is a hump: up and back down again), and cuttings that dip to the water (they'd
   flood). Takes a minute or two.
+- **Check the level crossings:** `tools/crossings.html?from=1&to=10&km=25` rides both tracks as
+  `ride.html` does and checks every road it passes.
 - **Ride it as a measurement:** `tools/ride.html?from=1&to=10&km=25` rides the original track and the
   planned track for 25 km on each seed, turning left or right at random, and measures what the train
   goes over (`&mode=planned` or `&mode=grown` for just one). This is the measure to trust: it sees the
@@ -98,6 +100,14 @@ track; add `?tracks=grown` to the address for the original.
   - The plan is worked out over the land without the rivers and highways (they come from the plan): in
     the background worker that's just the land, and when the train gets ahead of the worker and the
     plan is worked out in the game, the ones already carved are set aside while it does.
+- **Level crossings** (roads with cars, trucks and buses, and lights and arms that come down for the
+  horn) are the grown track's (`roads.js`), placed as the line is built: each ~700 m of a line may have
+  one (55%), the same each time the line is built, never on a junction's curves or within 60 m of a
+  switch, only where the track is no steeper than 6%, and the road ramps down from the crossing on a
+  bank no more than 3 m high (where the land falls away faster than 15%; on both tracks). The horn
+  brings the arms down whichever way the train is going. `tools/crossings.html` checks them: one every
+  3.6 km of track (the grown track: 3.7 km), none over other track or near a switch, the steepest track
+  at one 5.9% (the grown track: 8.6%).
 - A route that crosses over itself with less than 12 m between is tried again. Each background worker
   remembers the routes it has worked out, as most lines are in two or three squares' plans.
 - Each mountain is the middle of its own block. One junction on the line round it has a summit loop:

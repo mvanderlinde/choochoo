@@ -1,0 +1,87 @@
+<!doctype html><meta charset="utf-8"><title>Level crossing check</title>
+<style>body { font: 13px system-ui, sans-serif; margin: 16px; } td, th { padding: 2px 8px; text-align: right; } iframe { width: 480px; height: 300px; border: 0; }</style>
+<p>Rides the game's track (planned, or the original with <code>?tracks=grown</code>) for <code>km</code> km on each seed, as
+<code>ride.html</code> does, and checks every level crossing (road) it passes: how often they come, the track's grade and
+curve there, how steep the road is, and whether the road runs over other track or near a switch.
+<code>?mode=grown|planned|both&amp;from=1&amp;to=10&amp;km=25</code> (<code>window.bad</code> lists the bad ones)</p>
+<table id="out"><tr><th>track</th><th>seed</th><th>km</th><th>km of different track</th><th>crossings</th><th>km of track between</th><th>reached the other way</th><th>steepest track at one</th><th>sharpest curve (°/30 m)</th><th>steepest road</th><th>over other track</th><th>within 40 m of a switch</th><th>road end in the air (&gt;1 m)</th><th>s</th></tr></table>
+<div id="frame"></div>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const from = +(q.get('from') ?? 1), to = +(q.get('to') ?? 10), km = +(q.get('km') ?? 25), mode = q.get('mode') ?? 'both';
+const modes = mode === 'both' ? ['grown', 'planned'] : [mode];
+window.results = []; window.bad = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function ride(w, seed, m) {
+  const { mulberry32 } = await w.eval("import('/src/heights.js')");
+  const { net, roads } = w.game, rand = mulberry32(seed * 7919), THREE = w.game.train.loco.group.position.constructor;
+  let e = w.game.train.edge, total = 0, distinct = 0;
+  const seen = new Set(); // (planned track: the ride may come back along a line it's been along)
+  const met = new Map(); // road -> reached along its own edge, the other way, or both
+  // (a road is taken away again if track built later runs into it: those don't count. Others go when
+  // the track they're on is dropped behind the train, which is fine)
+  const ran = new Set(), check = roads.checkEdge.bind(roads), rm = roads.remove.bind(roads);
+  roads.checkEdge = (e) => { roads.remove = (r) => { ran.add(r); rm(r); }; check(e); roads.remove = rm; };
+  // (a road's ends: does the road float over the ground there, or dig into it?)
+  const gaps = new Map(), gapOf = (r) => Math.max(...[-r.L1, r.L2].map((v) => Math.abs(roads.surfaceY(r, v) - w.game.terrain.heightAt(r.p.x + r.dir.x * v, r.p.z + r.dir.z * v))));
+  while (total < km * 1000) {
+    net.expand(e, Math.max(0, e.length - 50));
+    for (const r of [...(e.roads ?? []), ...(e.twin?.roads ?? [])]) if (!met.has(r)) gaps.set(r, gapOf(r)); // (while the land round it is as built)
+    for (const r of e.roads ?? []) met.set(r, (met.get(r) ?? 0) | 1);
+    for (const r of e.twin?.roads ?? []) met.set(r, (met.get(r) ?? 0) | 2);
+    total += e.length;
+    if (!seen.has(e.piece ?? e)) { seen.add(e.piece ?? e); distinct += e.length; }
+    const outs = e.to.outs;
+    if (!outs.length) break;
+    e = outs[rand() < 0.5 ? 0 : outs.length - 1];
+    w.game.train.edge = e; w.game.train.d = 0; w.game.train.history = [];
+    if (total % 3000 < 400) await sleep(0);
+  }
+  const V = new THREE(), T = new THREE();
+  let grade = 0, curve = 0, roadG = 0, over = 0, nearSw = 0, air = 0, twinOnly = 0;
+  for (const [r, how] of [...met].filter(([r]) => !ran.has(r))) { // (not ones taken away again by track built later)
+    if (how === 2) twinOnly++;
+    const E = r.edge, at = (d, v) => E.pointAt(Math.min(E.length, Math.max(0, d)), v);
+    const a = at(r.d - 5, new THREE()), b = at(r.d + 5, new THREE());
+    const g = Math.abs(b.y - a.y) / Math.max(1, Math.hypot(b.x - a.x, b.z - a.z)) * 100;
+    E.tangentAt(Math.max(0, r.d - 15), V); E.tangentAt(Math.min(E.length, r.d + 15), T);
+    const c = Math.acos(Math.min(1, (V.x * T.x + V.z * T.z) / Math.hypot(V.x, V.z) / Math.hypot(T.x, T.z))) * 180 / Math.PI;
+    let rg = 0, ov = false;
+    for (let v = -r.L1; v < r.L2; v += 1) {
+      rg = Math.max(rg, Math.abs(roads.surfaceY(r, v + 1) - roads.surfaceY(r, v)) * 100);
+      if (Math.abs(v) < 8) continue;
+      const x = r.p.x + r.dir.x * v, z = r.p.z + r.dir.z * v;
+      const cx = Math.floor(x / 32), cz = Math.floor(z / 32);
+      for (let i = -1; i <= 1 && !ov; i++) for (let j = -1; j <= 1 && !ov; j++)
+        for (const p of net.grid.get(net.key(cx + i, cz + j)) ?? []) if (p.e !== E && p.e !== E.twin && Math.hypot(p.x - x, p.z - z) < 6) { ov = true; break; }
+    }
+    const gap = gaps.get(r);
+    const sw = Math.min(r.d, E.length - r.d) < 40;
+    grade = Math.max(grade, g); curve = Math.max(curve, c); roadG = Math.max(roadG, rg);
+    if (ov) over++; if (sw) nearSw++; if (gap > 1) air++;
+    if (ov || sw || g > 6 || rg > 25 || gap > 1) window.bad.push({ m, seed, x: r.p.x | 0, z: r.p.z | 0, piece: E.piece, grade: +g.toFixed(1), curve: +c.toFixed(1), roadG: +rg.toFixed(0), over: ov, nearSwitch: sw, gap: +gap.toFixed(1) });
+  }
+  return { km: total / 1000, distinct: distinct / 1000, n: [...met.keys()].filter((r) => !ran.has(r)).length, removed: [...met.keys()].filter((r) => ran.has(r)).length, twinOnly, grade, curve, roadG, over, nearSw, air };
+}
+
+const out = document.getElementById('out');
+const row = (cells) => { const tr = document.createElement('tr'); tr.innerHTML = cells.map((c) => `<td>${c}</td>`).join(''); out.appendChild(tr); };
+for (const m of modes) {
+  for (let seed = from; seed <= to; seed++) {
+    const t0 = performance.now();
+    const f = document.createElement('iframe');
+    document.getElementById('frame').replaceChildren(f);
+    f.src = `../?seed=${seed}&hour=11${m === 'grown' ? '&tracks=grown' : ''}`;
+    for (let i = 0; i < 1200 && !f.contentWindow?.game; i++) await sleep(50);
+    await sleep(500);
+    const r = { mode: m, seed, ...(await ride(f.contentWindow, seed, m)), s: (performance.now() - t0) / 1000 };
+    window.results.push(r);
+    row([m, seed, r.km.toFixed(1), r.distinct.toFixed(1), r.n, r.n ? (r.distinct / r.n).toFixed(2) : '-', r.twinOnly, r.grade.toFixed(1) + '%', r.curve.toFixed(1), r.roadG.toFixed(0) + '%', r.over, r.nearSw, r.air, r.s.toFixed(0)]);
+  }
+  const rs = window.results.filter((r) => r.mode === m), sum = (k) => rs.reduce((s, r) => s + r[k], 0), max = (k) => Math.max(...rs.map((r) => r[k]));
+  row([`<b>${m}</b>`, 'all', sum('km').toFixed(0), sum('distinct').toFixed(0), sum('n'), (sum('distinct') / Math.max(1, sum('n'))).toFixed(2), sum('twinOnly'), max('grade').toFixed(1) + '%', max('curve').toFixed(1), max('roadG').toFixed(0) + '%', sum('over'), sum('nearSw'), sum('air'), '']);
+}
+document.getElementById('frame').replaceChildren();
+window.done = true;
+</script>

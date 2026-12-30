@@ -26,6 +26,7 @@ const CAR_COLORS = [0xe63946, 0x2a9df4, 0xffd23f, 0x52b788, 0xf77f00, 0x9b5de5, 
 const TRUCK_COLORS = [0xd62828, 0x1d70b8, 0x2a9d8f, 0xf4a261];
 const CARGO_COLORS = [0xffffff, 0xf1f1f1, 0xffd166, 0x90be6d];
 const BUS_COLORS = [0xf5b700, 0xf5b700, 0xd62828, 0x1d70b8];
+const hashStr = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
 export const TYPES = {
   car: { len: 4.4, speed: [10, 14], head: [0.62, 0.85, 2.25], tail: [0.62, 0.85, -2.25] },
   truck: { len: 7.8, speed: [8, 11], head: [0.7, 1.25, 3.85], tail: [1.0, 1.0, -3.85] },
@@ -73,6 +74,7 @@ export class Roads {
     this.terrain = null; // set by main once the terrain exists
     this.list = [];
     this.rand = mulberry32(seed);
+    this.seed = seed;
     this.roadMat = new THREE.MeshStandardMaterial({ map: roadTexture(), roughness: 0.9 });
     this.skirtMat = new THREE.MeshStandardMaterial({ color: 0x6b6458, roughness: 1, side: THREE.DoubleSide });
     this.vehMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 });
@@ -110,15 +112,38 @@ export class Roads {
   }
 
   // ---------- creating / removing roads ----------
+  // Planned track (whose edges come in twins, one each way along the same rails, and a piece is a
+  // whole line, or a third of one): each ~700 m of the line may have a road, decided by the piece so
+  // it's the same each time the piece is built; never on a junction's curves or within 60 m of a
+  // switch, only where the track's nearly level, and if the middle of its stretch won't do, somewhere
+  // else in it might.
   maybeCreate(edge) {
-    if (this.rand() > 0.55) return;
-    const d = edge.length / 2;
+    if (!edge.twin) {
+      if (this.rand() > 0.55) return;
+      this.tryAt(edge, edge.length / 2, false);
+      return;
+    }
+    if (edge.piece.includes('#')) return;
+    const rand = mulberry32((hashStr(edge.piece) ^ this.seed) >>> 0), L = edge.length - 120;
+    if (L <= 0) return;
+    const n = Math.max(1, Math.round(L / 700)), w = L / n;
+    for (let k = 0; k < n; k++) {
+      if (rand() > 0.55) continue;
+      for (const f of [0.5, 0.25, 0.75, 0.1, 0.9]) if (this.tryAt(edge, 60 + (k + f) * w, true)) break;
+    }
+  }
+
+  tryAt(edge, d, planned) {
     if (edge.spans.some((sp) => d > sp.a - 50 && d < sp.b + 50)) return; // not next to tunnels or bridges
     const p = edge.pointAt(d, new V3());
     if (mountainMask(p.x, p.z) > 0.35) return;
+    if (planned) {
+      const a = edge.pointAt(d - 10, new V3()), b = edge.pointAt(d + 10, new V3());
+      if (Math.abs(b.y - a.y) > 0.06 * a.distanceTo(b)) return;
+    }
     const t = edge.tangentAt(d, new V3()); t.y = 0; t.normalize();
     const dir = rightOf(t);
-    const sides = [-1, 1].map((s) => this.scanSide(p, dir, s));
+    const sides = [-1, 1].map((s) => this.scanSide(p, dir, s, p.y + 0.26));
     if (sides.some((sd) => sd.L < 60)) return;
 
     // profile from -L1 to +L2, smoothed, but keep the flat bit at the track untouched
@@ -144,10 +169,13 @@ export class Roads {
     (edge.roads ??= []).push(r);
     this.buildRoad(r);
     this.markDirty(r);
+    return r;
   }
 
   // Walk outwards from the track to find how long the road can be on one side, and its height profile.
-  scanSide(p, dir, s) {
+  // (it ramps down from the crossing at no more than 15%, on a bank where the land falls away faster:
+  // a road ends before that bank would be more than 3 m high)
+  scanSide(p, dir, s, deckY) {
     const hs = [];
     let prev = null, L = 0;
     for (let v = 0; v <= MAX_L; v += STEP) {
@@ -163,6 +191,7 @@ export class Roads {
       if (raw < WATER_Y + 1) break;
       const h = prev === null ? raw : clamp(raw, prev - 0.9, prev + 0.9); // max ~22% grade
       if (Math.abs(h - raw) > 7) break;
+      if (deckY - Math.max(0, v - 4) * 0.15 - (h + 0.1) > 3) break;
       hs.push(h); prev = h; L = v;
     }
     return { L, hs };
@@ -220,6 +249,9 @@ export class Roads {
     return mix(r.prof[i], r.prof[i + 1], f - i);
   }
 
+  // the ground beside the road (under the ramp down from the crossing too, but not over the track)
+  groundY(r, v) { return mix(this.profAt(r, v) - 0.06, this.surfaceY(r, v) - 0.16, smooth(5, 12, Math.abs(v))); }
+
   surfaceY(r, v) { return Math.max(this.profAt(r, v) + 0.1, r.deckY - Math.max(0, Math.abs(v) - 4) * 0.15); }
 
   distTo(r, x, z) {
@@ -247,7 +279,7 @@ export class Roads {
       const v = rx * r.dir.x + rz * r.dir.z, u = rx * r.t.x + rz * r.t.z;
       const vc = clamp(v, -r.L1, r.L2);
       const d = Math.hypot(u, v - vc);
-      if (d < BLEND) h = mix(this.profAt(r, vc) - 0.06, h, smooth(FLAT, BLEND, d));
+      if (d < BLEND) h = mix(this.groundY(r, vc), h, smooth(FLAT, BLEND, d));
     }
     return h;
   }
@@ -299,7 +331,7 @@ export class Roads {
     const right = rightOf(a);
     const v = -s * GATE_V;
     const pos = r.p.clone().addScaledVector(r.dir, v).addScaledVector(right, HALF_W + 0.8);
-    pos.y = this.profAt(r, v) - 0.06;
+    pos.y = this.groundY(r, v);
     const g = new THREE.Group();
     g.position.copy(pos);
     g.lookAt(pos.clone().sub(a)); // local +z faces oncoming cars, local +x points away from the road

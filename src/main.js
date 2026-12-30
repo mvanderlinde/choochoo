@@ -488,8 +488,10 @@ const drawCamOn = () => drawNow && drawNow.dist > -3 && grandCrossings.drawClose
 function crossingsAhead() {
   const out = [];
   for (const { edge, start } of train.routeAhead(400)) {
-    for (const road of edge.roads ?? []) {
-      const dist = start + road.d;
+    // (planned track: a road belongs to one of the twin edges, the same rails each way)
+    const on = [...(edge.roads ?? []).map((road) => [road, road.d]), ...(edge.twin?.roads ?? []).map((road) => [road, edge.length - road.d])];
+    for (const [road, d] of on) {
+      const dist = start + d;
       if (dist > -70 && dist < 400) out.push({ road, dist });
     }
   }
