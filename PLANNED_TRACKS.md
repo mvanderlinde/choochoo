@@ -13,6 +13,10 @@ track; add `?tracks=grown` to the address for the original.
 - **Check the quarries:** `tools/quarries.html?from=1&to=10&km=25` rides both tracks and checks each
   quarry it goes into (its station, its work sites, and how the track gets through). Rides go into
   few quarries (three in 250 km on the grown track).
+- **Check the ski villages:** `tools/skivillages.html?from=1&to=10&km=25` rides both tracks and checks
+  each ski village (mountain station) it passes: its chairlift, track near the lift or ski run, the
+  ground round it and the line either side. Planned rides go into the mountains little (about 3 km of
+  every 25), so they meet few.
 - **Check the level crossings:** `tools/crossings.html?from=1&to=10&km=25` rides both tracks as
   `ride.html` does and checks every road it passes.
 - **Ride it as a measurement:** `tools/ride.html?from=1&to=10&km=25` rides the original track and the
@@ -88,6 +92,14 @@ track; add `?tracks=grown` to the address for the original.
     cutting (25 m) or on a higher bank (10 m), closer to the strip's sides (80 m), and move the line
     further (10 m). The quarry's work sites, with their trucks and diggers, are the grown track's;
     a site whose pad the track crosses doesn't get going.
+  - A line through the **mountains** has its station there (a ski village) before anything else too.
+    A mountain line winds and climbs, so a ski village only has to be straight along its 40 m
+    platform, and it can move the line further (12 m, as the grown track levels the whole 260 m of a
+    mountain station's piece), on rougher ground (40 m: the grown track's are on up to 54 m), in a
+    deeper cutting (14 m) or on a higher bank (9 m). Its chairlift and ski run are planned with it
+    (`skiLift`): up the mountainside, inside the line's strip (so clear of every other line), clear of
+    summit loops and of the line itself; 200-340 m long (the grown track's are all 340 m), with the
+    run on whichever side has room. A spot with no clear way up for a lift isn't a ski village.
 - **Grand bridges** are part of the plan too (`grandSpots` and `pickStop` in `plan.js`): a line with no
   depot or station gets one if there's a spot for it. The bridge is over a wide river (with ships) or a
   six-lane highway, a straight corridor across the line that's carved into the land (`crossings.js`).
@@ -152,9 +164,11 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   there. Most of the track in quarries is up on the stepped walls or across the pits on bridges,
   rather than along the pit floors as on the grown track (it looks fine: the work sites are in view
   below). 8 of 109 work sites have track across their pads, so don't get going.
-- **Fewer stations in the mountains**: a mountain world (seed 8) has one every 25 km of riding, as
-  straight, level stretches with room for a town are rare on mountainsides. Mountain (ski village)
-  stations, with their chairlift, haven't been looked at on planned track yet.
+- **Ski villages are a little rarer than on the grown track**: one for every 7.8 km of mountain line in
+  the plan (9 in ten worlds, every one with its chairlift clear of the track by 63 m or more), against
+  one every ~7 km of mountain riding on the grown track. Most mountain lines wind too much for even a
+  40 m platform, or climb too steeply to level one. And as random rides on planned track go into the
+  mountains less, you come to them less often there: 3 in 250 km of riding (the grown track: 6).
 - **Depots are a little rarer than on the grown track, and don't come sooner for a dirty train**: one
   for every 11 km of line in the plan, but riding at random, one every ~84 km (the grown track, with a
   clean train: every ~63 km; a dirty train finds them much more often there). Most lines are too short

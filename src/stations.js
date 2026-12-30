@@ -139,7 +139,9 @@ class Station {
     this.people = [];
     this.group = this.buildPlatform(-side);
     if (biome === 'christmas') { this.decor = buildNorthPole(this, rand); scene.add(this.decor); } // it's the North Pole!
-    if (biome === 'mountain') this.lift = planLift(this); // a ski village, with a chairlift up the mountain
+    // a ski village, with a chairlift up the mountain (on planned track, the way the plan has it, clear of
+    // the other track: plan.js)
+    if (biome === 'mountain') this.lift = edge.twin ? (edge.stationLift ? planLift(this, edge.stationLift) : null) : planLift(this);
     this.buildSpots();
     if (biome === 'quarry') { this.decor = buildQuarryStation(this, rand); scene.add(this.decor); } // site cabins and heaps, not houses
 

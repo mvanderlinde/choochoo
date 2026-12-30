@@ -199,6 +199,7 @@ export class PlannedNetwork extends TrackNetwork {
       // (how far along each way it is: the nearest point of the drawn track to the planned spot)
       a.wantsStation = true; a.stationAt = at; b.stationAt = a.length - at;
       a.stationSeed = hash(id) ^ this.seed;
+      a.stationLift = station.lift; // (a ski village's chairlift: which way it goes up the mountain, as planned)
     }
     if (depot) { a.wantsDepot = true; a.depotSide = depot.side; a.depotSeed = hash(id) ^ this.seed; }
     pair = [a, b];
