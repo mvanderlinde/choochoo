@@ -34,6 +34,11 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   them up on a bridge), and moves to flatter ground near by if its spot is rough. Each of its switches
   is at its own ground (within 10 m of that level) and the curves between them follow the land. If one
   of its lines climbs into the mountains, that line's switch alone is lifted (up to 25 m) for the climb.
+- The track's heights are worked out like a real railway's: long straight grades, not up and down
+  with every rise and dip. Once a line's way over the land is found, its heights take the straightest
+  way through a corridor from a 9 m cutting to a 5 m embankment (the game digs the cuttings and banks
+  up the embankments: `terrain.js`), or through a bridge or tunnel where the search already chose one.
+  The grade changes are then rounded off. Curves through junctions and loops get the same treatment.
 - A route that crosses over itself with less than 12 m between is tried again. Each background worker
   remembers the routes it has worked out, as most lines are in two or three squares' plans.
 - Each mountain is the middle of its own block. One junction on the line round it has a summit loop:
@@ -59,8 +64,9 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each.
 - **Bridges over dry land in gentle country: 47 km in those 20 worlds (3.7% of the track)**, nearly all
   level or a steady slope: across valleys, and ramps up off junctions on the edge of the mountains.
   One small hump (6 m, seed 6). (Before: 176 km, with 240 humps.)
-- **Gentle country has more ups and downs** (about 2.4-3.2 per km, was 2.1-2.6), from following the
-  land instead of bridging and tunnelling.
+- **Lines off junctions lifted for a mountain climb** start on a long ramp, often on a viaduct (e.g.
+  seed 1, `0,0|1,0`: down from a switch 33 m above its ground).
+- **Some junction curves in the mountains are steeper than the 18% limit** (up to 26%, seed 3).
 - **Planning is about 1.3x slower** than before these fixes (the game starts about a second later).
 - **A few mountain lines can't be routed at all** and are left out (seed 5 `1,-1|1,0`, seed 10
   `2,1|3,2`, found outside the four test seeds; they failed before these fixes too).

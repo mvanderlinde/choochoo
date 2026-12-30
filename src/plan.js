@@ -644,6 +644,57 @@ function fitHeights(pts, y0, y1, G = MAX_GRADE * 0.9) {
   for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i - 1].y - d), pts[i - 1].y + d); }
   pts[last].y = y1;
   for (let i = last - 1; i >= 0; i--) { const d = (S[i + 1] - S[i]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i + 1].y - d), pts[i + 1].y + d); }
+  // (then straightened, through the cut-and-fill corridor round that)
+  const band = pts.map((p) => corridor(naturalHeight(p.x, p.z), p.y));
+  band[0] = [y0, y0]; band[last] = [y1, y1];
+  profile(pts, S, band);
+}
+
+// ---------- the track's heights: straight grades through a corridor ----------
+const CUT = 9;   // cuttings up to this deep (deeper: a tunnel, structures.js)
+const FILL = 5;  // embankments up to this high (higher: a bridge)
+// The corridor at a point (land n, and y, where the track is now): [lowest, highest] the track may go.
+function corridor(n, y) {
+  const lo = Math.min(y, Math.max(BED_Y, n - CUT));
+  const hi = Math.max(y, n < WATER_Y ? WATER_Y + 12 : n + FILL); // (over water it's a bridge anyway)
+  return [lo, hi];
+}
+// Heights for points (at distances S along them) within their bands: the taut string through the
+// corridor, i.e. the shortest way, made of straight grades that only change where the land makes them,
+// with the changes then rounded off (vertical curves). Never steeper than the steepest way through.
+function profile(pts, S, band) {
+  const n = pts.length, y = new Array(n);
+  let a = 0, ya = band[0][0];
+  y[0] = ya;
+  while (a < n - 1) {
+    let up = Infinity, dn = -Infinity, iu = -1, id = -1, next = -1, ny = 0;
+    for (let k = a + 1; k < n; k++) {
+      const ds = S[k] - S[a];
+      if (ds < 1e-6) continue;
+      const su = (band[k][1] - ya) / ds, sd = (band[k][0] - ya) / ds;
+      // (the corridor closes: the string bends round the point that pinched it)
+      if (sd > up) { next = iu; ny = band[iu][1]; break; }
+      if (su < dn) { next = id; ny = band[id][0]; break; }
+      if (su < up) { up = su; iu = k; }
+      if (sd > dn) { dn = sd; id = k; }
+    }
+    if (next < 0) { next = n - 1; ny = band[n - 1][0]; }
+    for (let i = a + 1; i <= next; i++) y[i] = ya + (ny - ya) * (S[i] - S[a]) / Math.max(1e-6, S[next] - S[a]);
+    a = next; ya = ny;
+  }
+  // (round off the bends, over 30 m or so, keeping in the corridor; by distance along, as the points
+  // can be any way apart)
+  const at = (z, s) => {
+    let lo = 0, hi = n - 1;
+    if (s <= S[0]) return z[0]; if (s >= S[hi]) return z[hi];
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; }
+    return z[lo] + (z[hi] - z[lo]) * (s - S[lo]) / Math.max(1e-6, S[hi] - S[lo]);
+  };
+  for (let pass = 0; pass < 24; pass++) {
+    const z = y.slice();
+    for (let i = 1; i < n - 1; i++) y[i] = Math.min(band[i][1], Math.max(band[i][0], (at(z, S[i] - 6) + 2 * z[i] + at(z, S[i] + 6)) / 4));
+  }
+  for (let i = 0; i < n; i++) pts[i].y = y[i];
 }
 
 // ---------- routing a line over the land ----------
@@ -842,16 +893,14 @@ function searchLine(l, opts = {}) {
   const S = smoothPts.map((p, i) => (s += i ? Math.hypot(p.x - smoothPts[i - 1].x, p.z - smoothPts[i - 1].z) : 0));
   const L = S[S.length - 1];
   const last = smoothPts.length - 1;
-  // smooth out the bumps, then make sure no step is steeper than MAX_GRADE (forwards, then back)
-  // smooth out the bumps (over 50 m or so), then make sure no step is steeper than it may be there
-  // (forwards, then back)
+  // The heights: long straight grades, as on a real railway, not up and down with every rise and dip.
+  // The track may run anywhere from a cutting CUT deep to an embankment FILL high (the game digs and
+  // banks the land to suit: terrain.js), or wherever the search had it (a bridge or tunnel it chose),
+  // and takes the straightest way through that corridor.
   const pre = smoothPts.map((p) => p.y);
-  for (let pass = 0; pass < 24; pass++) {
-    const y = smoothPts.map((p) => p.y);
-    for (let i = 1; i < last; i++) smoothPts[i].y = (y[i - 1] + 2 * y[i] + y[i + 1]) / 4;
-  }
-  // (but the smoothing mustn't sink it into a tunnel over a rise: a cutting at most)
-  for (let i = 1; i < last; i++) smoothPts[i].y = Math.max(BED_Y, smoothPts[i].y, Math.min(height(smoothPts[i].x, smoothPts[i].z).g - 8, pre[i]));
+  const band = smoothPts.map((p, i) => corridor(height(p.x, p.z).n, pre[i]));
+  band[0] = [P.y, P.y]; band[last] = [Q.y, Q.y];
+  profile(smoothPts, S, band);
   const Gp = smoothPts.map((p) => height(p.x, p.z).G);
   smoothPts[0].y = P.y; smoothPts[last].y = Q.y;
   for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * Math.max(Gp[i], Gp[i - 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i - 1].y - d), smoothPts[i - 1].y + d); }
