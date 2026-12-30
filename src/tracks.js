@@ -8,7 +8,7 @@ import { findSpans, trackMode, sweep, rightOf, buildTunnel, buildBridge } from '
 // needs (crossing.need metres either side of the middle) and any valley around that. Only the
 // straight middle of the edge gets the grand bridge itself; if the valley carries on further, the
 // rest of it is an ordinary girder bridge joined on.
-function grandSpans(e, crossing) {
+export function grandSpans(e, crossing) {
   const c = e.length / 2;
   const g = e.spans.find((s) => s.type === 'bridge' && s.a <= c && s.b >= c);
   const lo = Math.min(g?.a ?? c, c - crossing.need), hi = Math.max(g?.b ?? c, c + crossing.need);
@@ -51,7 +51,7 @@ function slope(x, z, gy) {
   return { up: Math.atan2(gx, gz), g: Math.hypot(gx, gz) };
 }
 
-class Edge {
+export class Edge {
   constructor(from, pts) {
     this.from = from;
     this.to = null;

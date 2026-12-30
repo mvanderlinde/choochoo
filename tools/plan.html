@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway Plan</title>
+<style>
+  body { margin: 0; background: #1c1f24; color: #e8e8e8; font: 14px/1.4 system-ui, sans-serif; display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+  canvas { background: #000; max-width: 100%; height: auto; border-radius: 6px; }
+  #side { min-width: 280px; max-width: 420px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 2px 6px; border-bottom: 1px solid #333; } td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .bad { color: #ff7b72; font-weight: 600; } .good { color: #7ee787; }
+  .key span { display: inline-block; width: 22px; height: 4px; margin-right: 6px; vertical-align: middle; }
+  form { margin: 10px 0; display: flex; gap: 6px; flex-wrap: wrap; } input { width: 90px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c" width="1000" height="1000"></canvas>
+<div id="side">
+  <h1>Railway plan</h1>
+  <form id="f">
+    <label>seed <input name="seed"></label><label>x <input name="x"></label><label>z <input name="z"></label><label>km <input name="km"></label>
+    <button>Plan</button>
+  </form>
+  <div class="key">
+    <div><span style="background:#7ee787"></span>under 6%</div>
+    <div><span style="background:#f2cc60"></span>6–12%</div>
+    <div><span style="background:#ff9f43"></span>12–18%</div>
+    <div><span style="background:#ff4d4d"></span>over 18%</div>
+    <div><span style="background:#fff"></span>junction curves</div>
+    <div><span style="background:#ffffff;outline:1px solid #888"></span>bridge over the sea (lines)</div>
+    <div><span style="background:#5ad1ff"></span>summit loop round a mountain</div>
+    <div><span style="background:#9b6bff"></span>tunnel (land 12 m+ above track)</div>
+    <div>(or <a href="?color=height" id="hl" style="color:#8ab4f8">colour by height</a>: blue low, red/white 320 m+)</div>
+  </div>
+  <p id="status">Planning…</p>
+  <table id="stats"></table>
+</div>
+<script type="module">
+import { setClimateSeed, naturalHeight, trackBaseHeight, biomeWeights, WATER_Y } from '../src/heights.js';
+import { planArea, routeLine, junctionCurves, MAX_GRADE, ARM, atSea, seaAt, isolated, settle, mountainness, settleHeights } from '../src/plan.js';
+
+const q = new URLSearchParams(location.search);
+const seed = Number(q.get('seed') ?? 7), km = Number(q.get('km') ?? 10), cx = Number(q.get('x') ?? 0), cz = Number(q.get('z') ?? 0);
+const f = document.getElementById('f');
+{ const u = new URLSearchParams(location.search); u.set('color', 'height'); document.getElementById('hl').href = '?' + u; }
+for (const [k, v] of Object.entries({ seed, x: cx, z: cz, km })) f.elements[k].value = v;
+setClimateSeed(seed);
+
+const size = km * 1000, x0 = cx - size / 2, z0 = cz - size / 2, x1 = x0 + size, z1 = z0 + size;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d'), PX = cv.width;
+const sx = (x) => ((x - x0) / size) * PX, sz = (z) => ((z - z0) / size) * PX;
+const status = document.getElementById('status');
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// the land
+const BIOME = { meadow: [120, 170, 90], autumn: [190, 130, 60], winter: [215, 225, 235], christmas: [200, 215, 220], swamp: [90, 110, 70], rainforest: [40, 120, 60], mountain: [140, 130, 120], ocean: [210, 200, 150], quarry: [170, 150, 120] };
+const B = 4, img = ctx.createImageData(PX, PX);
+for (let py = 0; py < PX; py += B) {
+  for (let px = 0; px < PX; px += B) {
+    const x = x0 + ((px + B / 2) / PX) * size, z = z0 + ((py + B / 2) / PX) * size;
+    const h = naturalHeight(x, z), bw = biomeWeights(x, z).w;
+    let c = [0, 0, 0];
+    for (const b in bw) for (let k = 0; k < 3; k++) c[k] += bw[b] * BIOME[b][k];
+    const shade = 0.55 + Math.min(0.6, Math.max(0, h / 500));
+    c = c.map((v) => v * shade);
+    if (h < WATER_Y) c = [40, 90, 160];
+    for (let yy = 0; yy < B; yy++) for (let xx = 0; xx < B; xx++) {
+      const o = ((py + yy) * PX + px + xx) * 4;
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    }
+  }
+  if (py % 100 === 0) { ctx.putImageData(img, 0, 0); status.textContent = `Drawing the land… ${Math.round(py / PX * 100)}%`; await tick(); }
+}
+ctx.putImageData(img, 0, 0);
+
+const t0 = performance.now();
+const plan = planArea(seed, x0, z0, x1, z1);
+const tPlan = performance.now() - t0;
+window.plan = plan;
+// block centres
+ctx.fillStyle = 'rgba(255,255,255,0.35)';
+for (const s of plan.sites) { ctx.beginPath(); ctx.arc(sx(s.x), sz(s.z), 3, 0, 7); ctx.fill(); }
+
+// route every line
+const polys = []; // { pts, kind, id }
+const per = [];
+let tooSteep = 0;
+let lowLen = 0, lowSteep = 0, lowTun = 0, bumps = 0, beach = 0;
+let tRoute = 0, failed = 0, infeasible = 0, n = 0, high = 0, top = 0, seaRun = 0, seaTotal = 0, seaLongest = 0;
+const byHeight = q.get('color') === 'height';
+const hcol = (y) => { const t = Math.max(0, Math.min(1, y / 320)); return `hsl(${240 - 240 * t}, 90%, ${45 + 20 * t}%)`; };
+const colour = (g) => g < 0.06 ? '#7ee787' : g < 0.12 ? '#f2cc60' : g < 0.18 ? '#ff9f43' : '#ff4d4d';
+for (const l of plan.lines) {
+  const t = performance.now();
+  l.r = routeLine(l);
+  l.ms = performance.now() - t;
+  tRoute += l.ms;
+  n++;
+  if (l.r.ok) l.route = l.r;
+  if (n % 5 === 0) { status.textContent = `Routing lines… ${n}/${plan.lines.length}`; await tick(); }
+}
+let cutOff = 0;
+for (const l of plan.lines) if (l.route && isolated(l, (a) => a.line?.route)) { l.cutOff = true; cutOff++; }
+for (const l of plan.lines) if (l.cutOff) l.route = null;
+// (and ones leading only to turning loops that would run into each other)
+for (const l of settle(plan.lines, plan.verts, (a) => a.line?.route && !a.line.left)) { l.cutOff = true; l.route = null; cutOff++; }
+settleHeights(plan.lines);
+for (const l of plan.lines) {
+  const r = l.r;
+  if (l.cutOff) continue;
+  if (!r.ok) {
+    if (r.tooSteep) { tooSteep++; continue; }
+    failed++; (window.fails ??= []).push({ l, r });
+    ctx.strokeStyle = 'rgba(255,0,255,0.5)'; ctx.lineWidth = 1;
+    ctx.beginPath(); r.kite.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sz(p.z)) : ctx.moveTo(sx(p.x), sz(p.z))); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 2;
+    ctx.beginPath(); r.trail.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sz(p.z)) : ctx.moveTo(sx(p.x), sz(p.z))); ctx.stroke();
+    ctx.strokeStyle = '#ff00ff'; ctx.setLineDash([6, 6]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx(l.armP.x), sz(l.armP.z)); ctx.lineTo(sx(l.armQ.x), sz(l.armQ.z)); ctx.stroke(); ctx.setLineDash([]);
+    continue;
+  }
+  if (!r.feasible) infeasible++;
+  polys.push({ pts: r.pts, kind: 'line', id: l.id });
+  let maxG = 0, tunnel = 0, minR = Infinity; seaRun = 0;
+  let dir = 0, hiY = r.pts[0].y, loY = r.pts[0].y;
+  ctx.lineWidth = 2.5;
+  for (let i = 1; i < r.pts.length; i++) {
+    const a = r.pts[i - 1], b = r.pts[i], d = Math.max(0.5, Math.hypot(b.x - a.x, b.z - a.z)), g = Math.abs(b.y - a.y) / d;
+    maxG = Math.max(maxG, g);
+    const under = naturalHeight(b.x, b.z) - b.y > 12, overSea = seaAt(b.x, b.z);
+    if (under) tunnel += d;
+    if (overSea) { seaRun += d; seaTotal += d; seaLongest = Math.max(seaLongest, seaRun); } else seaRun = 0;
+    ctx.strokeStyle = byHeight ? hcol(b.y) : overSea ? '#ffffff' : under ? '#9b6bff' : colour(g);
+    high += b.y > 150 ? d : 0; top = Math.max(top, b.y);
+    ctx.beginPath(); ctx.moveTo(sx(a.x), sz(a.z)); ctx.lineTo(sx(b.x), sz(b.z)); ctx.stroke();
+    if (i > 1) minR = Math.min(minR, radius(r.pts[i - 2], a, b));
+    // gentle country: how much is steep, and how often it goes up and down (ignoring wobbles under 2 m)
+    if (mountainness(b.x, b.z) < 0.1) {
+      lowLen += d; if (g > 0.06) lowSteep += d; if (under) lowTun += d;
+      if (dir >= 0 && b.y < hiY - 2) { if (dir > 0) bumps++; dir = -1; loY = b.y; }
+      else if (dir <= 0 && b.y > loY + 2) { if (dir < 0) bumps++; dir = 1; hiY = b.y; }
+      hiY = Math.max(hiY, b.y); loY = Math.min(loY, b.y);
+    }
+    if (atSea(b.x, b.z, 160) && !atSea(b.x, b.z, 20)) beach += d;
+  }
+  per.push({ id: l.id, length: r.length, maxG, tunnel, minR, expanded: r.expanded, ms: l.ms });
+}
+// junction curves
+let minArcR = Infinity, wyes = 0, bends = 0, loops = 0, loopSea = 0, summits = 0; const summitInfo = [], summitSites = new Set();
+const live = (a) => a.loop || a.line.route;
+for (const v of plan.verts) {
+  const deg = v.arms.filter(live).length;
+  if (deg === 3) wyes++; else if (deg === 2) bends++; else if (deg === 1) loops++;
+  for (const c of junctionCurves(v, live)) {
+    if (c.loop && c.pts.some((p) => seaAt(p.x, p.z))) loopSea++;
+    if (c.summit && c.failed) { summitInfo.push('none: ' + c.failed); continue; }
+    if (c.summit) { summits++; summitSites.add(v.summit); let tl = 0, tun = 0, mr = Infinity, steep = 0; for (let i = 1; i < c.pts.length; i++) { const d = Math.hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].z - c.pts[i - 1].z); tl += d; if (naturalHeight(c.pts[i].x, c.pts[i].z) - c.pts[i].y > 12) tun += d; if (i > 1) mr = Math.min(mr, radius(c.pts[i - 2], c.pts[i - 1], c.pts[i])); steep = Math.max(steep, Math.abs(c.pts[i].y - c.pts[i - 1].y) / Math.max(0.5, d)); } summitInfo.push(`${(tl / 1000).toFixed(1)} km, ${Math.min(...c.pts.map((p) => p.y)).toFixed(0)}–${Math.max(...c.pts.map((p) => p.y)).toFixed(0)} m up (ledge ${c.target.toFixed(0)} m), ${(tun / tl * 100).toFixed(0)}% tunnel, tightest ${mr.toFixed(0)} m, steepest ${(steep * 100).toFixed(0)}%`); }
+    polys.push({ pts: c.pts, kind: c.summit ? 'summit' : c.loop ? 'turnloop' : 'curve', id: v.id });
+    if (c.summit) {
+      ctx.lineWidth = 2.5;
+      for (let i = 1; i < c.pts.length; i++) { const a = c.pts[i - 1], b = c.pts[i]; ctx.strokeStyle = byHeight ? hcol(b.y) : naturalHeight(b.x, b.z) - b.y > 12 ? '#9b6bff' : '#5ad1ff'; ctx.beginPath(); ctx.moveTo(sx(a.x), sz(a.z)); ctx.lineTo(sx(b.x), sz(b.z)); ctx.stroke(); }
+      continue;
+    }
+    if (!c.loop) minArcR = Math.min(minArcR, c.radius);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); c.pts.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sz(p.z)) : ctx.moveTo(sx(p.x), sz(p.z))); ctx.stroke();
+  }
+}
+
+// stations: the town round each (its 105 m radius)
+const stationList = plan.lines.filter((l) => l.route?.station).map((l) => l.route.station);
+ctx.lineWidth = 2; ctx.strokeStyle = '#ffb347';
+for (const st of stationList) { ctx.beginPath(); ctx.ellipse(sx(st.x), sz(st.z), Math.max(3, Math.abs(sx(st.x + 105) - sx(st.x))), Math.max(3, Math.abs(sz(st.z + 105) - sz(st.z))), 0, 0, 7); ctx.stroke(); }
+
+// grand bridges: their rivers (blue) and highways (grey), as wide as they're carved
+const grandList = plan.lines.filter((l) => l.route?.grand).map((l) => l.route.grand);
+for (const g of grandList) {
+  const a = [-g.t[1], g.t[0]], w = g.W + g.S;
+  ctx.strokeStyle = g.kind === 'river' ? 'rgba(60,140,255,0.55)' : 'rgba(170,170,170,0.6)'; ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2, Math.abs(sx(g.x + 2 * w) - sx(g.x)));
+  ctx.beginPath(); ctx.moveTo(sx(g.x - a[0] * g.L1), sz(g.z - a[1] * g.L1)); ctx.lineTo(sx(g.x + a[0] * g.L2), sz(g.z + a[1] * g.L2)); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+function radius(a, b, c) {
+  const ab = Math.hypot(b.x - a.x, b.z - a.z), bc = Math.hypot(c.x - b.x, c.z - b.z), ca = Math.hypot(a.x - c.x, a.z - c.z);
+  const area2 = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+  return area2 < 1e-9 ? Infinity : (ab * bc * ca) / (2 * area2);
+}
+
+// crossings: any two pieces of track whose segments cross, away from the switches where they're meant to meet
+status.textContent = 'Checking for crossings…'; await tick();
+const segs = [];
+for (const [pi, p] of polys.entries()) for (let i = 1; i < p.pts.length; i++) segs.push({ a: p.pts[i - 1], b: p.pts[i], pi });
+const grid = new Map(), G = 50;
+for (const [k, s] of segs.entries()) {
+  const ga = Math.floor(Math.min(s.a.x, s.b.x) / G), gb = Math.floor(Math.max(s.a.x, s.b.x) / G);
+  const ha = Math.floor(Math.min(s.a.z, s.b.z) / G), hb = Math.floor(Math.max(s.a.z, s.b.z) / G);
+  for (let i = ga; i <= gb; i++) for (let j = ha; j <= hb; j++) { const key = i * 100003 + j; (grid.get(key) ?? grid.set(key, []).get(key)).push(k); }
+}
+const switches = [];
+for (const v of plan.verts) for (const a of v.arms) switches.push(a);
+const nearSwitch = (x, z) => switches.some((s) => Math.hypot(s.x - x, s.z - z) < 4);
+let crossings = 0;
+const seen = new Set();
+for (const list of grid.values()) for (let u = 0; u < list.length; u++) for (let w = u + 1; w < list.length; w++) {
+  const A = segs[list[u]], Bs = segs[list[w]];
+  if (A.pi === Bs.pi && Math.abs(list[u] - list[w]) < 3) continue; // (neighbouring bits of one line)
+  const key = list[u] < list[w] ? `${list[u]}-${list[w]}` : `${list[w]}-${list[u]}`;
+  if (seen.has(key)) continue; seen.add(key);
+  const p = intersect(A.a, A.b, Bs.a, Bs.b);
+  if (!p || nearSwitch(p.x, p.z)) continue;
+  // (curves at the same junction start off together from one switch; their own overlap near it isn't a crossing)
+  if (polys[A.pi].kind === 'curve' && polys[Bs.pi].kind === 'curve' && polys[A.pi].id === polys[Bs.pi].id) {
+    if (switches.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 40)) continue;
+  }
+  if (p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1) continue;
+  if (A.pi === Bs.pi) { (window.spirals ??= []).push(Math.abs((A.a.y + A.b.y) / 2 - (Bs.a.y + Bs.b.y) / 2).toFixed(0) + ' m'); (window.spiralAt ??= []).push({ kind: polys[A.pi].kind, id: polys[A.pi].id, x: p.x, z: p.z }); continue; }
+  crossings++;
+  (window.crossList ??= []).push([polys[A.pi].kind, polys[A.pi].id, polys[Bs.pi].kind, polys[Bs.pi].id, p.x | 0, p.z | 0]);
+  ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx(p.x), sz(p.z), 10, 0, 7); ctx.stroke();
+}
+function intersect(a, b, c, d) {
+  const r = { x: b.x - a.x, z: b.z - a.z }, s = { x: d.x - c.x, z: d.z - c.z }, den = r.x * s.z - r.z * s.x;
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * s.z - (c.z - a.z) * s.x) / den, u = ((c.x - a.x) * r.z - (c.z - a.z) * r.x) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? { x: a.x + t * r.x, z: a.z + t * r.z } : null;
+}
+
+// closest two different lines come (away from junctions)
+let minSep = Infinity;
+const lp = polys.filter((p) => p.kind === 'line');
+const pg = new Map();
+for (const [k, p] of lp.entries()) for (const pt of p.pts) { const key = Math.floor(pt.x / 100) * 100003 + Math.floor(pt.z / 100); (pg.get(key) ?? pg.set(key, []).get(key)).push([k, pt]); }
+for (const [k, p] of lp.entries()) for (const pt of p.pts) {
+  const i = Math.floor(pt.x / 100), j = Math.floor(pt.z / 100);
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const [k2, q2] of pg.get((i + di) * 100003 + j + dj) ?? []) {
+    if (k2 === k) continue;
+    const d = Math.hypot(pt.x - q2.x, pt.z - q2.z);
+    if (d < minSep) minSep = d;
+  }
+}
+
+// does planning an overlapping area agree?
+const other = planArea(seed, x0 + 2100, z0 - 1700, x1 + 2100, z1 - 1700);
+let agree = 0, disagree = 0;
+for (const v of plan.verts) {
+  const o = other.allVerts.get(v.id);
+  if (!o || v.x < x0 + 2100 + 1000 || v.z > z1 - 1700 - 1000) continue;
+  if (Math.hypot(o.x - v.x, o.z - v.z) < 1e-6 && o.lines.map((l) => l.id).sort().join() === v.lines.map((l) => l.id).sort().join()) agree++; else disagree++;
+}
+
+const total = per.reduce((s, p) => s + p.length, 0), tun = per.reduce((s, p) => s + p.tunnel, 0);
+const steep = per.filter((p) => p.maxG > 0.12).length;
+const rows = [
+  ['Area', `${km} × ${km} km, seed ${seed}`],
+  ['Junctions (wyes / bends / turning loops)', `${wyes} / ${bends} / ${loops}`],
+  ['Junctions above / below their ground (most)', (() => { const d = plan.verts.filter((v) => v.y0 !== undefined && v.arms.some((a) => a.loop || a.line?.route)).map((v) => v.y - v.y0); return `${Math.max(0, ...d).toFixed(0)} m / ${Math.max(0, ...d.map((x) => -x)).toFixed(0)} m`; })()],
+  ['Junctions moved off the sea or into their triangle', plan.verts.filter((v) => v.moved).length],
+  ['Turning loops reaching out over the sea (on a bridge)', loopSea],
+  ['Line track on bridges over the sea (total / longest)', `${(seaTotal / 1000).toFixed(2)} km / ${seaLongest.toFixed(0)} m`],
+  ['Lines routed', `${per.length}`],
+  ['Lines that couldn\'t be routed', failed, failed ? 'bad' : 'good'],
+  ['Lines left out where the mountainside is too steep', tooSteep],
+  ['Lines that needed the tunnel-allowed second try', plan.lines.filter((l) => l.route?.relaxed).length],
+  ['Track crossings', crossings, crossings ? 'bad' : 'good'],
+  ['Lines left out as cut off from the rest', cutOff],
+  ['A line crossing over itself (height apart)', (window.spirals ?? []).join(', ') || 'none'],
+  ['Closest two lines come', minSep < 1e9 ? `${minSep.toFixed(0)} m` : 'over 100 m', minSep < 40 ? 'bad' : 'good'],
+  ['Lines left out for being too short', plan.allLines.filter((l) => l.short).length + ' short; ' + plan.lines.filter((l) => l.short).length + ' kept'],
+  ['Line length (avg / min / max)', `${(total / per.length).toFixed(0)} / ${Math.min(...per.map((p) => p.length)).toFixed(0)} / ${Math.max(...per.map((p) => p.length)).toFixed(0)} m`],
+  ['Gentle country: steeper than 6% / ups-and-downs per km / tunnel', `${(lowSteep / lowLen * 100).toFixed(1)}% / ${(bumps / lowLen * 1000).toFixed(2)} / ${(lowTun / lowLen * 100).toFixed(1)}%`],
+  ['Track just behind the beach (20-160 m from the sea)', `${(beach / 1000).toFixed(1)} km`],
+  ['Steepest grade', `${(Math.max(...per.map((p) => p.maxG)) * 100).toFixed(1)}%`],
+  ['Lines steeper than 12% somewhere', steep],
+  ['Lines that can\'t make the climb within 20%', infeasible, infeasible ? 'bad' : 'good'],
+  ['Tightest curve on a line', `${Math.min(...per.map((p) => p.minR)).toFixed(0)} m radius`],
+  ['Tightest junction curve', `${minArcR.toFixed(0)} m radius`],
+  ['Mountains / with a summit loop', `${plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1).length} / ${plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1 && m.reserve).length}`],
+  ['Mountains without one, and why', plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1 && !m.reserve).map((m) => m.noLoop ?? '?').join('; ') || 'none'],
+  ['Summit loops', summitInfo.join('; ') || 'none'],
+  ['Grand bridges (blue: over a river, grey: over a highway) / km of line per grand bridge', `${grandList.length} / ${grandList.length ? (total / 1000 / grandList.length).toFixed(2) : '-'}`],
+  ['Stations (orange circles: their towns) / km of line per station', `${stationList.length} / ${stationList.length ? (total / 1000 / stationList.length).toFixed(2) : '-'}`],
+  ['Highest track / track above 150 m', `${top.toFixed(0)} m / ${(high / 1000).toFixed(1)} km`],
+  ['Track in tunnel', `${(tun / total * 100).toFixed(1)}%`],
+  ['Overlapping area agrees', `${agree} agree, ${disagree} differ`, disagree ? 'bad' : 'good'],
+  ['Time: plan / routing (avg, max per line)', `${tPlan.toFixed(0)} ms / ${(tRoute / n).toFixed(0)}, ${Math.max(...per.map((p) => p.ms)).toFixed(0)} ms`],
+];
+document.getElementById('stats').innerHTML = rows.map(([a, b, c]) => `<tr><td>${a}</td><td class="${c ?? ''}">${b}</td></tr>`).join('');
+status.textContent = 'Done.';
+window.result = Object.fromEntries(rows.map(([a, b]) => [a, b]));
+</script>
+</body>
+</html>

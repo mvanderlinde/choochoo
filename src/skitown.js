@@ -3,31 +3,35 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { naturalHeight } from './heights.js';
 import { coloredGeo } from './flora.js';
 import { nightGlow } from './daynight.js';
+import { SKI_LIFT } from './plan.js';
 
 // Stations in the mountains are ski villages: chalets (built by the terrain tiles), a chairlift up
 // the mountainside with people riding it, and skiers zig-zagging down the slope beside it.
 
 const V3 = THREE.Vector3;
-const LIFT_FROM = 95, LIFT_TO = 340; // metres from the station, along the uphill direction
-const RUN_OFFSET = 34;               // the ski run is beside the lift
+// (how far from the station the lift starts and ends, along the uphill direction, and the ski run beside it)
+const { from: LIFT_FROM, to: LIFT_TO, run: RUN_OFFSET, rise: LIFT_RISE } = SKI_LIFT;
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 const JACKETS = [0xe63946, 0x2a9df4, 0xffd23f, 0x52b788, 0xf77f00, 0x9b5de5, 0xff70a6];
 
 // Which way is uphill from the station (and not along the line)? Returns null on gentle ground.
-export function planLift(st) {
-  let best = null;
-  for (let i = 0; i < 24; i++) {
+// (planned: [dx, dz, to, run], the way it goes, how far, and the ski run's offset to its left, if
+// they're settled already: planned track has them in the plan, clear of the other track)
+export function planLift(st, planned = null) {
+  let best = planned ? { dir: new V3(planned[0], 0, planned[1]) } : null;
+  for (let i = 0; i < 24 && !planned; i++) {
     const a = (i / 24) * Math.PI * 2, dir = new V3(Math.cos(a), 0, Math.sin(a));
     if (Math.abs(dir.dot(st.t)) > 0.55) continue; // not along the track
     const p = st.trackPos.clone().addScaledVector(dir, (LIFT_FROM + LIFT_TO) / 2);
     const h = naturalHeight(p.x, p.z);
     if (!best || h > best.h) best = { dir, h };
   }
+  const to = planned?.[2] ?? LIFT_TO, run = planned?.[3] ?? RUN_OFFSET;
   const base = st.trackPos.clone().addScaledVector(best.dir, LIFT_FROM);
-  const top = st.trackPos.clone().addScaledVector(best.dir, LIFT_TO);
-  if (naturalHeight(top.x, top.z) - st.townY < 18) return null; // not much of a hill
+  const top = st.trackPos.clone().addScaledVector(best.dir, to);
+  if (naturalHeight(top.x, top.z) - st.townY < LIFT_RISE) return null; // not much of a hill
   const side = new V3(-best.dir.z, 0, best.dir.x);
-  return { dir: best.dir, side, base, top, runBase: base.clone().addScaledVector(side, RUN_OFFSET), runTop: top.clone().addScaledVector(side, RUN_OFFSET) };
+  return { dir: best.dir, side, base, top, runBase: base.clone().addScaledVector(side, run), runTop: top.clone().addScaledVector(side, run) };
 }
 
 // Distance from (x, z) to the lift line and ski run (for keeping trees and houses off them).
@@ -85,7 +89,7 @@ export function buildSkiArea(st, terrain, rand) {
   const H = (p) => terrain.heightAt(p.x, p.z);
 
   // pylons along the line, the cable running over their tops
-  const N = 7, tops = [], parts = [];
+  const N = Math.max(3, Math.round(lift.base.distanceTo(lift.top) / 35)), tops = [], parts = []; // (7 on a full-length lift)
   for (let i = 0; i <= N; i++) {
     const p = lift.base.clone().lerp(lift.top, i / N), g = H(p), h = i === 0 || i === N ? 6 : 10;
     tops.push(new V3(p.x, g + h, p.z));
@@ -149,7 +153,7 @@ export function buildSkiArea(st, terrain, rand) {
         c.mesh.rotation.y = Math.atan2(lift.dir.x, lift.dir.z) + (up ? 0 : Math.PI);
       }
       for (const s of skiers) {
-        s.k += dt * s.speed;
+        s.k += dt * s.speed * (LIFT_TO - LIFT_FROM) / lift.base.distanceTo(lift.top); // (as fast on a shorter run)
         if (s.k > 1) { s.k -= 1; s.lane = (Math.random() - 0.5) * 14; }
         const wig = Math.sin(s.k * 26 + s.ph) * s.wiggle, wig2 = Math.sin((s.k + 0.01) * 26 + s.ph) * s.wiggle;
         const at = (k, w, out) => out.copy(lift.runTop).lerp(lift.runBase, k).addScaledVector(lift.side, s.lane + w);

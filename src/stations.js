@@ -121,12 +121,12 @@ const LIGHTS_PER_STATION = 2, LIGHT_POOL = 4; // real lights for the nearest sta
 
 class Station {
   // empty: nobody waiting and nothing to do here (the station the ride starts at)
-  constructor(scene, edge, name, seed, empty = false, biome = 'meadow') {
+  // (at: how far along the edge its middle is: halfway, unless the edge says (planned track))
+  constructor(scene, edge, name, seed, empty = false, biome = 'meadow', at = edge.stationAt ?? edge.length / 2) {
     const rand = this.rand = mulberry32(seed);
     this.scene = scene; this.edge = edge; this.name = name; this.biome = biome;
-    const L = edge.length;
-    this.trackPos = edge.pointAt(L / 2, new V3());
-    this.t = edge.tangentAt(L / 2, new V3()); this.t.y = 0; this.t.normalize();
+    this.trackPos = edge.pointAt(at, new V3());
+    this.t = edge.tangentAt(at, new V3()); this.t.y = 0; this.t.normalize();
     const side = rand() < 0.5 ? 1 : -1;
     this.s = new V3(-this.t.z, 0, this.t.x).multiplyScalar(side); // track -> platform
     this.platform = this.trackPos.clone().addScaledVector(this.s, 3.9);
@@ -139,7 +139,9 @@ class Station {
     this.people = [];
     this.group = this.buildPlatform(-side);
     if (biome === 'christmas') { this.decor = buildNorthPole(this, rand); scene.add(this.decor); } // it's the North Pole!
-    if (biome === 'mountain') this.lift = planLift(this); // a ski village, with a chairlift up the mountain
+    // a ski village, with a chairlift up the mountain (on planned track, the way the plan has it, clear of
+    // the other track: plan.js)
+    if (biome === 'mountain') this.lift = edge.twin ? (edge.stationLift ? planLift(this, edge.stationLift) : null) : planLift(this);
     this.buildSpots();
     if (biome === 'quarry') { this.decor = buildQuarryStation(this, rand); scene.add(this.decor); } // site cabins and heaps, not houses
 
@@ -313,6 +315,7 @@ class Station {
 export class StationManager {
   constructor(scene, seed = 0) {
     this.scene = scene; this.list = new Set(); this.count = 0;
+    this.names = new Map(); // (planned stations' names, by station)
     const r = mulberry32(seed);
     this.nameNext = Object.fromEntries(Object.keys(NAMES).map((b) => [b, Math.floor(r() * NAMES[b].length)])); // each world starts somewhere different
     // a fixed pool of point lights (adding/removing lights would make three.js recompile shaders)
@@ -325,13 +328,17 @@ export class StationManager {
   }
   create(edge) {
     // which biome is the station in? (the one there's most of)
-    const mid = edge.pointAt(edge.length / 2, new V3()), w = biomeWeights(mid.x, mid.z).w;
+    const mid = edge.pointAt(edge.stationAt ?? edge.length / 2, new V3()), w = biomeWeights(mid.x, mid.z).w;
     let biome = 'meadow';
     for (const b in w) if (w[b] > (w[biome] ?? 0)) biome = b;
-    const list = NAMES[biome], name = list[this.nameNext[biome]++ % list.length];
-    const st = new Station(this.scene, edge, name, 1000 + this.count * 7919, false, biome);
+    // (a planned station keeps its name if it's built again: the train can come back to it)
+    const list = NAMES[biome], seed = edge.stationSeed;
+    let name = seed !== undefined && this.names.get(seed);
+    if (!name) { name = list[this.nameNext[biome]++ % list.length]; if (seed !== undefined) this.names.set(seed, name); }
+    const st = new Station(this.scene, edge, name, seed !== undefined ? seed >>> 0 : 1000 + this.count * 7919, false, biome);
     this.count++;
     edge.station = st;
+    if (edge.twin) edge.twin.station = st; // (planned track: the same rails the other way)
     this.list.add(st);
     return st;
   }

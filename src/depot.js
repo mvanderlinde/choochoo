@@ -859,7 +859,7 @@ export class DepotManager {
   // would reach into the water.
   create(edge) {
     const d = edge.length / 2, p = edge.pointAt(d, new V3()), t = edge.tangentAt(d, new V3()); t.y = 0; t.normalize();
-    let sides = this.count % 2 ? [1, -1] : [-1, 1];
+    let sides = edge.depotSide ? [edge.depotSide] : this.count % 2 ? [1, -1] : [-1, 1]; // (planned track: the plan says which side)
     const sea = (side) => { // how close the yard comes to the sea (coast distance: > 0 is the sea), or -Infinity inland
       let most = -Infinity;
       for (let u = -U - 40; u <= U + 40; u += 20) for (let v = 0; v <= W + 40; v += 17) {
@@ -878,7 +878,8 @@ export class DepotManager {
         if (this.net.nearest(x, z, 10)) clear = false;
       }
       if (!clear) continue;
-      const dp = new Depot(this.scene, edge, side, 5000 + this.count++ * 7919);
+      const dp = new Depot(this.scene, edge, side, edge.depotSeed !== undefined ? edge.depotSeed >>> 0 : 5000 + this.count * 7919);
+      this.count++;
       edge.depot = dp;
       this.list.add(dp);
       return dp;

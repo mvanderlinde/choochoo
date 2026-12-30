@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8"><title>Ride check</title>
+<style>body { font: 13px system-ui, sans-serif; margin: 16px; } td, th { padding: 2px 8px; text-align: right; } iframe { width: 480px; height: 300px; border: 0; }</style>
+<p>Rides the game's track (planned, or the original with <code>?tracks=grown</code>) for <code>km</code> km on each seed,
+taking left or right at random at each junction, and measures what the train goes over.
+<code>?mode=grown|planned|both&amp;from=1&amp;to=10&amp;km=25</code></p>
+<table id="out"><tr><th>track</th><th>seed</th><th>km</th><th>gentle km</th><th>ups &amp; downs / km (gentle)</th><th>steeper than 6% (gentle)</th><th>steepest</th><th>tunnel</th><th>tunnels in gentle country</th><th>bridge over dry land</th><th>dead ends</th><th>km between stations</th><th>km between depots (to turn into)</th><th>km between grand bridges</th><th>ups &amp; downs on junction curves</th><th>s</th></tr></table>
+<div id="frame"></div>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const from = +(q.get('from') ?? 1), to = +(q.get('to') ?? 10), km = +(q.get('km') ?? 25), mode = q.get('mode') ?? 'both';
+const modes = mode === 'both' ? ['grown', 'planned'] : [mode];
+window.results = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// (inside the game's own page, so it measures with the game's modules and world)
+async function ride(w, seed) {
+  const { naturalHeight, WATER_Y, mulberry32 } = await w.eval("import('/src/heights.js')");
+  const { mountainness } = await w.eval("import('/src/plan.js')");
+  const net = w.game.net, t = w.game.train, rand = mulberry32(seed * 7919);
+  const V = t.loco.group.position.clone();
+  let e = t.edge, total = 0, deadEnds = 0, stations = 0, depots = 0, grands = 0;
+  const pts = [];
+  while (total < km * 1000) {
+    net.expand(e, Math.max(0, e.length - 50)); // (from near its end: as the game does, by the time the train gets there)
+    const grand = e.spans?.some((s) => s.type === 'grand');
+    const jn = typeof e.piece === 'string' && e.piece.includes('#');
+    for (let d = 0; d < e.length; d += 4) { e.pointAt(d, V); pts.push([V.x, V.y, V.z, grand, jn, e.road ?? (e.yard ? 'yard' : e.piece)]); }
+    total += e.length;
+    if (e.wantsStation || e.stationAt !== undefined) stations++;
+    if (e.crossing) grands++;
+    if (e.wantsDepot || (e.yard && !e.road)) depots++; // (past a depot on the main line, or turning into its yard)
+    const outs = e.to.outs;
+    if (!outs.length) { deadEnds++; break; }
+    e = outs[rand() < 0.5 ? 0 : outs.length - 1];
+    t.edge = e; t.d = 0; t.history = [];
+    if (pts.length % 400 < 60) await sleep(0);
+  }
+  // measures (as tools/plan.html and check.html do)
+  let jBumps = 0, len = 0, glen = 0, bumps = 0, dir = 0, hiY = pts[0][1], loY = hiY, steep = 0, maxG = 0, tun = 0, gTun = 0, run = 0, brun = 0, wet = false, dry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [x, y, z, grand, jn] = pts[i], [px, py, pz] = pts[i - 1], d = Math.hypot(x - px, z - pz);
+    if (d < 0.5) continue;
+    const n = naturalHeight(x, z), gentle = mountainness(x, z) < 0.1, g = Math.abs(y - py) / d;
+    len += d; if (g > maxG) { maxG = g; window.steepestAt = [...(window.steepestAt ?? []).filter((w) => w[0] !== seed), [seed, x | 0, z | 0, pts[i][5]]]; }
+    if (n - y > 10) tun += d;
+    if (n - y > 10 && gentle) run += d; else { if (run >= 30) gTun++; run = 0; }
+    if (y - n > 6 && !grand) { brun += d; if (n < WATER_Y + 0.3) wet = true; } else { if (brun >= 30 && !wet) dry += brun; brun = 0; wet = false; }
+    if (!gentle) { dir = 0; hiY = loY = y; continue; }
+    glen += d; if (g > 0.06) steep += d;
+    if (dir >= 0 && y < hiY - 2) { if (dir > 0) { bumps++; if (jn) jBumps++; } dir = -1; loY = y; }
+    else if (dir <= 0 && y > loY + 2) { if (dir < 0) { bumps++; if (jn) jBumps++; } dir = 1; hiY = y; }
+    if (dir >= 0) hiY = Math.max(hiY, y); if (dir <= 0) loY = Math.min(loY, y);
+  }
+  return { km: len / 1000, gentleKm: glen / 1000, upsDowns: bumps / glen * 1000, steep6: steep / glen * 100, maxG: maxG * 100, tunnel: tun / len * 100, gentleTunnels: gTun, dryBridge: dry / len * 100, deadEnds, perStation: len / 1000 / Math.max(1, stations), depots, grands, atJunctions: jBumps / Math.max(1, bumps) * 100 };
+}
+
+const out = document.getElementById('out');
+const row = (cells) => { const tr = document.createElement('tr'); tr.innerHTML = cells.map((c) => `<td>${c}</td>`).join(''); out.appendChild(tr); };
+for (const m of modes) {
+  for (let seed = from; seed <= to; seed++) {
+    const t0 = performance.now();
+    const f = document.createElement('iframe');
+    document.getElementById('frame').replaceChildren(f);
+    f.src = `../?seed=${seed}&hour=11${m === 'grown' ? '&tracks=grown' : ''}`;
+    for (let i = 0; i < 1200 && !f.contentWindow?.game; i++) await sleep(50);
+    await sleep(500);
+    const r = { mode: m, seed, ...(await ride(f.contentWindow, seed)), s: (performance.now() - t0) / 1000 };
+    window.results.push(r);
+    row([m, seed, r.km.toFixed(1), r.gentleKm.toFixed(1), r.upsDowns.toFixed(2), r.steep6.toFixed(1) + '%', r.maxG.toFixed(0) + '%', r.tunnel.toFixed(1) + '%', r.gentleTunnels, r.dryBridge.toFixed(1) + '%', r.deadEnds, r.perStation.toFixed(2), r.depots ? (r.km / r.depots).toFixed(1) : '-', r.grands ? (r.km / r.grands).toFixed(1) : '-', r.atJunctions.toFixed(0) + '%', r.s.toFixed(0)]);
+  }
+  // (the average over the seeds)
+  const rs = window.results.filter((r) => r.mode === m), avg = (k) => rs.reduce((s, r) => s + r[k], 0) / rs.length, sum = (k) => rs.reduce((s, r) => s + r[k], 0);
+  row([`<b>${m}</b>`, 'all', sum('km').toFixed(0), sum('gentleKm').toFixed(0), avg('upsDowns').toFixed(2), avg('steep6').toFixed(1) + '%', Math.max(...rs.map((r) => r.maxG)).toFixed(0) + '%', avg('tunnel').toFixed(1) + '%', sum('gentleTunnels'), avg('dryBridge').toFixed(1) + '%', sum('deadEnds'), (sum('km') / rs.reduce((t, r) => t + r.km / r.perStation, 0)).toFixed(2), (sum('km') / Math.max(1, sum('depots'))).toFixed(1), (sum('km') / Math.max(1, sum('grands'))).toFixed(1), avg('atJunctions').toFixed(0) + '%', '']);
+}
+document.getElementById('frame').replaceChildren();
+window.done = true;
+</script>

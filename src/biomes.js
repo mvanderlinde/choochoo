@@ -21,8 +21,10 @@ export function setBiomeSeed(s) { seed = s; cells.clear(); }
 export function setStartBiome(b) { if (BIOMES.includes(b)) { startBiome = b; cells.clear(); } }
 
 function cell(i, j) {
-  const key = i * 73856093 ^ j * 19349663;
-  let c = cells.get(key);
+  // (cached by its exact place: key, its dice, is the same for some pairs of regions, such as (1, 1)
+  // and (-1, -1), so caching by that would hand one of them the other's region)
+  const id = `${i},${j}`, key = i * 73856093 ^ j * 19349663;
+  let c = cells.get(id);
   if (c) return c;
   const r = mulberry32((key ^ (seed * 2654435761)) >>> 0);
   r(); r();
@@ -55,7 +57,7 @@ function cell(i, j) {
   // ocean: a point on the coast (normally the middle of the region)
   c.ox = shore === null ? c.x : 160 * Math.cos(shore); c.oz = shore === null ? c.z : 0;
   if (cells.size > 5000) cells.clear();
-  cells.set(key, c);
+  cells.set(id, c);
   return c;
 }
 
@@ -99,6 +101,15 @@ export function mountainCentre(x, z) {
   return best;
 }
 export const mountainCentreDistance = (x, z) => mountainCentre(x, z).d;
+// the middles of all the mountain regions round (x, z) (within two regions)
+export function mountainCentres(x, z) {
+  const ci = Math.round(x / CELL), cj = Math.round(z / CELL), out = [];
+  for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) {
+    const c = cell(ci + di, cj + dj);
+    if (c.biome === 'mountain') out.push({ x: c.x, z: c.z, d: Math.hypot(x - c.x, z - c.z) });
+  }
+  return out;
+}
 
 // Ocean regions: signed distance from the coastline (negative = land, positive = sea).
 export function coastDistance(c, x, z) {

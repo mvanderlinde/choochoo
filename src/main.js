@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TrackNetwork } from './tracks.js';
+import { PlannedNetwork } from './planned.js';
 import { StationManager, Person } from './stations.js';
 import { QuarryWorks } from './quarry.js';
 import { Terrain, CHUNK, CHUNK_R } from './terrain.js';
@@ -18,6 +19,7 @@ import { Minimap } from './minimap.js';
 import { CrossingManager, STYLES } from './crossings.js';
 import { quality, stim, settings } from './settings.js';
 import { startMenu } from './menu.js';
+import { loading } from './loading.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality.pixelRatio));
@@ -49,7 +51,15 @@ const keptSeed = (() => { try { const s = sessionStorage.getItem('choochoo.seed'
 const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(keptSeed) || Math.floor(Math.random() * 1e9);
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
-const net = new TrackNetwork(scene, seed);
+// The railway is planned for the whole world up front (planned.js); ?tracks=grown has the original
+// track instead, grown out from the train (tracks.js)
+const planned = new URLSearchParams(location.search).get('tracks') !== 'grown';
+// (the loading screen says what's happening, and moves its bar on, as the world is built: loading.js)
+if (planned) loading.phase(0.1, 0.5, 'Planning the railway…');
+const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
+if (planned) { net.onReady = (done, total) => loading.step(done / total); await net.ready; } // (the plan for round the start, from the background workers)
+loading.phase(planned ? 0.5 : 0.1, planned ? 0.62 : 0.3, 'Laying the track…');
+await loading.frame();
 const stations = new StationManager(scene, seed);
 const roads = new Roads(scene, net, stations, seed + 1);
 const terrain = new Terrain(scene, net, stations, roads);
@@ -59,6 +69,7 @@ net.blocked = (x, z) => depots.near(x, z, 12) || grandCrossings.blocks(x, z); //
 net.planCrossing = (c, t, rand) => grandCrossings.plan(c, t, rand);
 roads.terrain = terrain; roads.depots = depots; terrain.depots = depots; stations.terrain = terrain;
 roads.crossings = grandCrossings; terrain.crossings = grandCrossings; grandCrossings.terrain = terrain;
+net.crossings = grandCrossings; // (the planned railway's grand bridges: planned.js)
 // ?bridge=1 for lots of grand bridges, or ?bridge=suspension (cantilever, towers, arch, stayed, viaduct) for lots of one design
 const bridgeParam = new URLSearchParams(location.search).get('bridge');
 if (bridgeParam) { net.grandEvery = 2; if (STYLES.includes(bridgeParam)) grandCrossings.force = bridgeParam; }
@@ -99,11 +110,20 @@ if (startDp) {
   startDp.visit = { choice: 'sleep', painted: new Set(), sleep: 'waiting' };
   startDp.fan.pick = R;
   startDp.shut = startDp.shutTarget = 1;
-} else train = new Train(scene, net, firstEdge, firstEdge.length / 2); // (no room for the depot: just on the line)
+} else train = new Train(scene, net, firstEdge, firstEdge.stationAt !== undefined ? Math.max(60, firstEdge.stationAt - 160) : firstEdge.length / 2); // (no room for the depot: just on the line; before its station, if it has one)
 net.expand(train.edge, train.d);
+loading.phase(planned ? 0.62 : 0.3, 0.95, 'Growing the hills and trees…');
+await loading.frame();
 const world = createWorld(scene);
 const farLand = new FarLand(scene);
-terrain.update(train.loco.group.position, Infinity);
+// (the land round the train, a piece at a time, letting the loading screen show between)
+for (let total = 0, t = performance.now(); ;) {
+  const left = terrain.update(train.loco.group.position, 1);
+  total ||= left + 1;
+  loading.step(1 - left / total);
+  if (!left) break;
+  if (performance.now() - t > 40) { await loading.frame(); t = performance.now(); }
+}
 const sound = new Sound();
 const weather = new Weather(scene, world, { sun, hemi, sound });
 const hourParam = new URLSearchParams(location.search).get('hour'); // e.g. ?hour=19 to start at dusk
@@ -291,7 +311,7 @@ function stationAhead() {
   for (const { edge, start } of train.routeAhead(350)) {
     const st = edge.station;
     if (!st || st.served) continue;
-    const dist = start + edge.length / 2;
+    const dist = start + (edge.stationAt ?? edge.length / 2);
     if (dist > -60 && dist < 350) return { st, dist };
   }
   return null;
@@ -461,7 +481,7 @@ function depotView(pos, look) {
 function drawbridgeAhead() {
   for (const { edge, start } of train.routeAhead(600)) {
     const cr = edge.crossing;
-    if (cr?.draw && cr.leaves) return { cr, dist: start + edge.length / 2 + cr.draw.stop };
+    if (cr?.draw && cr.leaves) return { cr, dist: start + edge.length / 2 + cr.draw.stop, side: edge === cr.edge ? 1 : -1 };
   }
   return null;
 }
@@ -482,8 +502,10 @@ const drawCamOn = () => drawNow && drawNow.dist > -3 && grandCrossings.drawClose
 function crossingsAhead() {
   const out = [];
   for (const { edge, start } of train.routeAhead(400)) {
-    for (const road of edge.roads ?? []) {
-      const dist = start + road.d;
+    // (planned track: a road belongs to one of the twin edges, the same rails each way)
+    const on = [...(edge.roads ?? []).map((road) => [road, road.d]), ...(edge.twin?.roads ?? []).map((road) => [road, edge.length - road.d])];
+    for (const [road, d] of on) {
+      const dist = start + d;
       if (dist > -70 && dist < 400) out.push({ road, dist });
     }
   }
@@ -521,7 +543,7 @@ const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3();
 // The grand bridge the engine is on, from a little way onto it until the end of it.
 function grandBridgeNow() {
   for (const cr of grandCrossings.list) {
-    if (!cr.edge || !cr.span || cr.edge !== train.edge) continue;
+    if (!cr.edge || !cr.span || (cr.edge !== train.edge && cr.edge.twin !== train.edge)) continue; // (planned track: either way over it)
     const mid = cr.edge.length / 2, z = bridgeZ(cr);
     if (z > cr.span.a - mid + 15 && z < cr.span.b - mid - 4) return cr;
   }
@@ -659,6 +681,11 @@ let ended = false;
 const clock = new THREE.Clock();
 let time = 0, chuffAcc = 0, chuffBeat = 0, pruneTimer = 0, yard = null;
 updateCamera(0, true);
+// (the shaders, before the first frame: then the loading screen fades away to show the world)
+loading.phase(0.95, 1, 'Warming up the engine…');
+await loading.frame();
+try { await renderer.compileAsync(scene, camera); } catch { /* compiled on the first frame instead */ }
+let shown = false;
 
 renderer.setAnimationLoop(() => {
   if (paused || ended) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
@@ -671,7 +698,7 @@ renderer.setAnimationLoop(() => {
   yard = yardAhead();
   throttle = depotAssist(yard, throttle, dt);
   drawNow = drawbridgeAhead();
-  if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed);
+  if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed, drawNow.side);
   throttle = drawAssist(drawNow, throttle);
   train.update(dt, throttle);
   net.dirt = train.dirt.amount;
@@ -724,4 +751,5 @@ renderer.setAnimationLoop(() => {
   sun.target.position.copy(lp);
   window.game.debugCamera?.(camera); // console hook for looking around while testing
   renderer.render(scene, camera);
+  if (!shown) { shown = true; loading.done(); }
 });

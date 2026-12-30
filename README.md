@@ -90,7 +90,10 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/biomes.js`: the biome regions (jittered cells with blended borders) and the ocean coastlines
 - `src/heights.js`: the endless height field built from the biomes (hills, peaks, swamp pools, beaches, lakes), the line's height and the climate
 - `src/flora.js`: trees, plants and props for each biome, and which grow where
-- `src/tracks.js`: endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs; never steeper than `GRADE`, and in the mountains it steers across the slopes to climb (and go round the top, and back down)
+- `src/plan.js`: the railway planned for the whole world from the seed (junctions, lines routed over the land, their heights, stations, depots and grand bridges); see `PLANNED_TRACKS.md`
+- `src/plancell.js`, `src/planworker.js`: the plan worked out a 3 km square at a time, in a background worker
+- `src/planned.js`: the planned railway turned into the track the train rides (the game's track)
+- `src/tracks.js`: the original track (`?tracks=grown`): endless track generator (branching tree built about 1.5 km ahead, pruned behind) and junction signs; never steeper than `GRADE`, and in the mountains it steers across the slopes to climb (and go round the top, and back down)
 - `src/terrain.js`: 200 m terrain tiles built around the train, each with biome-coloured ground, plants, rocks, lighthouses and town buildings
 - `src/structures.js`: tunnels (portals and lining) and bridges (deck, piers and abutments), and where they go
 - `src/farland.js`: the far-off land beyond the terrain tiles, about 10 km across and much less detailed, rebuilt round the train a few rows a frame and sunk out of sight under the tiles
@@ -111,6 +114,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/audio.js`: horn, chuffing, bell (synthesized, no audio files)
 - `src/settings.js`: the Quality and Stimulation settings (and what each level changes) and the PIN, kept in the browser
 - `src/menu.js`: the start screen's Play and Settings buttons, the settings dialog and its PIN keypad
+- `src/loading.js`: the loading screen (in `index.html`): a little railway the engine rides along as the world is built, and what's happening (planning the railway, laying the track, growing the hills and trees, warming up the engine)
 - `src/minimap.js`: the round minimap in the corner (track, the way the train is going, stations, depots, water and biomes), toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
 - `manifest.webmanifest`, `sw.js` and `icons/`: what lets the game be added to the home screen as an app: its name, icon (`icons/icon.svg`, with PNGs rendered from it) and the offline copy (network first, falling back to the last version fetched)

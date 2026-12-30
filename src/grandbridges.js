@@ -377,10 +377,14 @@ const DESIGNS = {
       L.shift(0, 0.5, -sz * Zl); // into the pivot's frame (the pivot's on the deck's top edge)
       P.leaves.push({ parts: L, z: sz * Zl, y: -0.5 });
     }
-    // a signal before the bridge: red while it's up (or about to go up), green when it's safe
-    P.post('dark', 3.0, draw.stop + 6, -0.5, 4.6, 0.25, 0.25);
-    P.box('dark', 3.0, 4.6, draw.stop + 6, 0.7, 1.7, 0.35);
-    P.signal = v(3.0, 4.6, draw.stop + 6 - 0.2);
+    // a signal before the bridge at each end, for a train coming either way (the planned railway's
+    // can): red while it's up (or about to go up), green when it's safe
+    P.signals = [];
+    for (const sg of [1, -1]) {
+      P.post('dark', 3.0 * sg, sg * (draw.stop + 6), -0.5, 4.6, 0.25, 0.25);
+      P.box('dark', 3.0 * sg, 4.6, sg * (draw.stop + 6), 0.7, 1.7, 0.35);
+      P.signals.push(v(3.0 * sg, 4.6, sg * (draw.stop + 6 - 0.2))); // (its lamps on the side facing the train)
+    }
     return Zs + 5;
   },
 
@@ -504,15 +508,14 @@ export function buildGrandBridge(e, span, C, groundHeight) {
     g.add(pivot);
     return pivot;
   });
-  if (P.signal) {
-    // (lamps facing the train, which comes from -z)
-    const lamp = (color, dy) => {
+  if (P.signals) {
+    const lamp = (at, color, dy) => {
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), new THREE.MeshBasicMaterial({ color }));
-      m.position.copy(P.signal).add(v(0, dy, 0));
+      m.position.copy(at).add(v(0, dy, 0));
       g.add(m);
       return m;
     };
-    g.userData.signal = { red: lamp(0xff2a1a, 0.4), green: lamp(0x2aff5a, -0.4) };
+    g.userData.signals = P.signals.map((at) => ({ red: lamp(at, 0xff2a1a, 0.4), green: lamp(at, 0x2aff5a, -0.4) }));
   }
   g.position.copy(centre);
   g.lookAt(centre.clone().add(t));

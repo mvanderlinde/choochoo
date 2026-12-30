@@ -39,6 +39,26 @@
     background: rgba(40, 90, 160, .55); color: #fff; font-size: clamp(36px, 9vmin, 72px); font-weight: 800; text-shadow: 0 4px 0 rgba(0,0,0,.25);
     z-index: 10; text-align: center; padding: 16px; box-sizing: border-box; }
   #start.hidden { display: none; }
+  /* the loading screen: a little railway the engine rides along as the world is built (src/loading.js) */
+  #loading { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: clamp(18px, 5vmin, 40px); padding: 16px; box-sizing: border-box; text-align: center; color: #fff;
+    background: linear-gradient(#5fa8f0, #bfe0ff 62%, #8fd06f 62%, #5fae4a); transition: opacity .6s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading .ltitle { font-size: clamp(36px, 9vmin, 72px); font-weight: 800; text-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  #loading .track { position: relative; width: min(100%, 560px); height: 22px; margin-top: clamp(30px, 7vmin, 54px); }
+  /* sleepers and rails: faint where the engine's still to go, bright where it's been */
+  #loading .track::before, #loading .fill { content: ''; position: absolute; inset: 0; border-radius: 4px;
+    background: linear-gradient(#6b6f76, #6b6f76) 0 4px / 100% 4px no-repeat, linear-gradient(#6b6f76, #6b6f76) 0 14px / 100% 4px no-repeat,
+      repeating-linear-gradient(90deg, #8a5a32 0 8px, transparent 8px 22px); }
+  #loading .track::before { opacity: .35; }
+  #loading .fill { right: auto; width: 0; animation: creep 4s ease-out forwards; }
+  #loading .engine { position: absolute; left: 0; bottom: 8px; font-size: clamp(40px, 8vmin, 60px); line-height: 1; transform: translateX(-75%) scaleX(-1);
+    animation: creepE 4s ease-out forwards, bob .5s ease-in-out infinite alternate; }
+  @keyframes creep { to { width: 10%; } }
+  @keyframes creepE { to { left: 10%; } }
+  @keyframes bob { to { translate: 0 -3px; } }
+  #loading .what { font-size: clamp(20px, 4.5vmin, 30px); font-weight: 700; text-shadow: 0 2px 0 rgba(0,0,0,.2); min-height: 1.3em; }
+  #loading .what.err { color: #fff3b0; }
   .startBtns { display: flex; gap: clamp(16px, 4vmin, 40px); flex-wrap: wrap; justify-content: center; }
   /* the big start-screen and dialog buttons */
   button.big { font: 900 clamp(28px, 7vmin, 56px) system-ui, -apple-system, sans-serif; color: #fff; cursor: pointer; touch-action: none;
@@ -164,7 +184,14 @@
 </script>
 </head>
 <body>
-<div id="start">🚂 Building the world…</div>
+<div id="loading"><div class="ltitle">Choo Choo!</div><div class="track"><div class="fill"></div><div class="engine">🚂</div></div><div class="what">Loading the game…</div></div>
+<script>
+  // (if the game can't load or start, say so on the loading screen rather than sit there)
+  addEventListener('error', (e) => { const w = document.querySelector('#loading:not(.done) .what'); if (!w || (e.target !== window && e.target.tagName !== 'SCRIPT')) return;
+    w.textContent = 'Oops! Something went wrong. Try reloading the page.'; w.classList.add('err'); window.loadFailed = true; }, true);
+  addEventListener('unhandledrejection', () => { const w = document.querySelector('#loading:not(.done) .what'); if (w) { w.textContent = 'Oops! Something went wrong. Try reloading the page.'; w.classList.add('err'); window.loadFailed = true; } });
+</script>
+<div id="start"></div>
 <div id="pax"></div>
 <div id="weather"></div>
 <div id="fuel"><span class="icon">⛽</span><span>E</span><div class="bar"><div class="fill"></div></div><span>F</span></div>

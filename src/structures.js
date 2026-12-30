@@ -12,8 +12,8 @@ export const rightOf = (t) => new V3(-t.z, 0, t.x).normalize();
 // mountainside); anywhere else the line cuts through the hills in a cutting, and only goes into a
 // tunnel under a really big hill (tunnels are dull: little ones want to see where they're going)
 const TUNNEL_ABOVE = 10, TUNNEL_ABOVE_LOW = 35;
-const tunnelAbove = (x, z) => mix(TUNNEL_ABOVE_LOW, TUNNEL_ABOVE, smooth(0.15, 0.4, Math.max(mountainMask(x, z), massifUp(x, z))));
-const BRIDGE_BELOW = 6;   // land this much below the track -> bridge
+export const tunnelAbove = (x, z) => mix(TUNNEL_ABOVE_LOW, TUNNEL_ABOVE, smooth(0.15, 0.4, Math.max(mountainMask(x, z), massifUp(x, z))));
+export const BRIDGE_BELOW = 6;   // land this much below the track -> bridge
 const MIN_SPAN = 30;      // shorter tunnels/bridges in the middle of an edge are just cut/filled
 const ARCH_R = 3.6, ARCH_Y = 3.2; // tunnel arch: walls up to ARCH_Y, then a half circle
 
@@ -48,6 +48,7 @@ export function findSpans(e, opts) {
     let type = diff > tunnelAbove(p.x, p.z) ? 'tunnel' : diff < -BRIDGE_BELOW ? 'bridge' : null;
     const open = diff < 0; // (no joining two tunnels across a dip where the land falls below the line)
     if (opts.branch && d < 70) type = null; // keep junctions in the open
+    if (opts.open && d > opts.open[0] && d < opts.open[1]) type = null; // (a planned line's station: the ground's levelled round it)
     // A tunnel or bridge may only run right from the start of an edge if it carries on from the
     // previous edge. Otherwise start it a little way in, so it gets its portal / abutment.
     if (d < 12 && type && type !== opts.prevEnd) type = null;
