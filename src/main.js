@@ -51,7 +51,7 @@ const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
 // ?tracks=planned: the railway planned for the whole world up front (planned.js), instead of grown
-// out from the train (work in progress: no depots or grand bridges on it yet)
+// out from the train (work in progress: no grand bridges on it yet)
 const planned = new URLSearchParams(location.search).get('tracks') === 'planned';
 const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
 if (planned) await net.ready; // (the plan for round the start, from the background worker)

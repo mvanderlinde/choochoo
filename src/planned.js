@@ -119,24 +119,68 @@ export class PlannedNetwork extends TrackNetwork {
     const id = `${key}|${dir}`;
     let n = this.nodes.get(id);
     if (!n) {
-      // (where the switch is: from its junction, or else from the end of the line it's on)
+      // (where the switch is: from its junction, or else from the end of the line it's on; or, for
+      // either end of a depot's piece of line, there)
       const a = this.arms.get(key)?.a, l = this.lineAt.get(key), e = l && (l.from === key ? l.pts[0] : l.pts[l.pts.length - 1]);
-      n = this.makeNode(a ? new V3(a.x, a.y, a.z) : e ? new V3(e[0], e[1], e[2]) : new V3(), 0, 0, 0, 0, 0);
+      const cut = key.includes('@') && this.depotCut(this.lineById.get(key.split('@')[0])), c = cut && cut.ends[+key.split('@')[1]];
+      n = this.makeNode(a ? new V3(a.x, a.y, a.z) : c ? new V3(c[0], c[1], c[2]) : e ? new V3(e[0], e[1], e[2]) : new V3(), 0, 0, 0, 0, 0);
       n.key = key; n.dir = dir; n.id = id;
       this.nodes.set(id, n);
     }
     return n;
   }
 
+  // A line's track, both ways: the first edge each way (fwd: from its `from` switch; back: from its
+  // `to` switch). A line with a depot is in three pieces: up to the depot, past it (where its yard is
+  // beside the line: a loop off the line and back, which only the train going the first way can turn
+  // into, like a real depot's points), and on from it.
+  line(l) {
+    const out = (k) => this.node(k, 'out'), inn = (k) => this.node(k, 'in');
+    if (!l.depot) {
+      const [f, r] = this.piece(l.id, l.pts, out(l.from), inn(l.to), [out(l.to), inn(l.from)], { station: l.station });
+      return { fwd: f, back: r };
+    }
+    const cut = this.depotCut(l), k0 = `${l.id}@0`, k1 = `${l.id}@1`;
+    const [f0, r0] = this.piece(`${l.id}/0`, cut.pts[0], out(l.from), this.node(k0, 'f'), [this.node(k0, 'b'), inn(l.from)]);
+    const [f1, r1] = this.piece(`${l.id}/1`, cut.pts[1], this.node(k0, 'f'), this.node(k1, 'f'), [this.node(k1, 'b'), this.node(k0, 'b')], { depot: l.depot });
+    const [f2, r2] = this.piece(`${l.id}/2`, cut.pts[2], this.node(k1, 'f'), inn(l.to), [out(l.to), this.node(k1, 'b')]);
+    return { fwd: f0, back: r2, at: { [`${k0}|f`]: f1, [`${k1}|f`]: f2, [`${k1}|b`]: r1, [`${k0}|b`]: r0 } };
+  }
+  // Where a line's depot piece starts and ends (200 m either side of the depot's middle, as on the grown
+  // track): the line's points cut there, into three.
+  depotCut(l) {
+    if (l.cut) return l.cut;
+    const P = l.pts, S = [0];
+    for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]));
+    let sc = 0, bd = Infinity;
+    for (let i = 1; i < P.length; i++) {
+      const [ax, , az] = P[i - 1], [bx, , bz] = P[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((l.depot.x - ax) * dx + (l.depot.z - az) * dz) / L2));
+      const d = (ax + dx * t - l.depot.x) ** 2 + (az + dz * t - l.depot.z) ** 2;
+      if (d < bd) { bd = d; sc = S[i - 1] + t * (S[i] - S[i - 1]); }
+    }
+    const at = (s) => {
+      let i = 1;
+      while (i < P.length - 1 && S[i] < s) i++;
+      const t = (s - S[i - 1]) / Math.max(1e-6, S[i] - S[i - 1]);
+      return P[i - 1].map((v, k) => v + (P[i][k] - v) * t);
+    };
+    const s0 = sc - 200, s1 = sc + 200, e0 = at(s0), e1 = at(s1);
+    // (the points in between, not too near the cuts)
+    const mid = (a, b) => P.filter((p, i) => S[i] > a + 1 && S[i] < b - 1);
+    return (l.cut = { ends: [e0, e1], pts: [[P[0], ...mid(0, s0), e0], [e0, ...mid(s0, s1), e1], [e1, ...mid(s1, S[S.length - 1]), P[P.length - 1]]] });
+  }
+
   // A piece of the plan as an edge from node `from` (and, the other way, to it): drawn the first way.
-  // (station: a line's station, from the plan: built by main.js, via onEdgeAdded)
-  piece(id, pts, from, to, back, station = null) {
+  // (stop: a line's station or depot, from the plan: built by main.js, via onEdgeAdded; and a depot's
+  // yard loop then, here)
+  piece(id, pts, from, to, back, { station = null, depot = null } = {}) {
     let pair = this.pieces.get(id);
     if (pair) return pair;
     const p = pts.map(([x, y, z]) => new V3(x, y, z)), q = p.map((v) => v.clone()).reverse();
     const a = new Edge(from, p), b = new Edge(back[0], q);
     a.to = to; b.to = back[1];
-    a.spans = findSpans(a, {});
+    a.spans = findSpans(a, { depot: !!depot });
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
     if (station) {
@@ -148,6 +192,7 @@ export class PlannedNetwork extends TrackNetwork {
       a.wantsStation = true; a.stationAt = best; b.stationAt = a.length - best;
       a.stationSeed = hash(id) ^ this.seed;
     }
+    if (depot) { a.wantsDepot = true; a.depotSide = depot.side; a.depotSeed = hash(id) ^ this.seed; }
     pair = [a, b];
     this.pieces.set(id, pair);
     // (only the first is drawn and found by nearest(): the other is the same rails)
@@ -156,12 +201,34 @@ export class PlannedNetwork extends TrackNetwork {
     if (!to.inEdge) to.inEdge = a;
     if (!back[1].inEdge) back[1].inEdge = b;
     this.onEdgeAdded?.(a);
+    if (a.depot) {
+      // (the depot's yard loop: the start of the piece becomes a junction, onto the main line or into
+      // the yard; its edges go when the piece does)
+      const outs = from.outs;
+      from.outs = [a];
+      const A = this.makeYardLoop(from, a);
+      pair.extra = [A, ...Object.values(a.depot.roads)];
+      for (const e of pair.extra) e.piece = id;
+      pair.junction = from.outs;
+      from.outs = outs;
+      from.signed = true;
+    }
     return pair;
   }
 
   // Everything that leaves a node.
   generateOuts(node) {
-    if (node.built) return;
+    if (node.built || node.key === undefined) return; // (a depot yard's own nodes come with their edges)
+    if (node.key.includes('@')) {
+      // (either end of a depot's piece of line: on along the line; or, at its start going the first
+      // way, into the depot's yard too)
+      const l = this.lineById.get(node.key.split('@')[0]), e = this.line(l).at[node.id];
+      const pair = this.pieces.get(e.piece);
+      node.outs = pair.junction && e === pair[0] ? pair.junction : [e];
+      node.built = true;
+      node.isJunction = node.outs.length === 2;
+      return;
+    }
     const info = this.arms.get(node.key);
     if (!info) {
       // (the train's got ahead of the background worker: work out the plan here, now)
@@ -180,10 +247,7 @@ export class PlannedNetwork extends TrackNetwork {
       } else {
         // (a junction's lines always come with it)
         const l = this.lineAt.get(a.key);
-        if (l) {
-          const [f, r] = this.piece(l.id, l.pts, this.node(l.from, 'out'), this.node(l.to, 'in'), [this.node(l.to, 'out'), this.node(l.from, 'in')], l.station);
-          outs.push(l.from === a.key ? f : r);
-        }
+        if (l) { const { fwd, back } = this.line(l); outs.push(l.from === a.key ? fwd : back); }
       }
     } else {
       // heading in to the junction: a curve onto each of its other lines (or round a turning loop)
@@ -211,16 +275,16 @@ export class PlannedNetwork extends TrackNetwork {
       if (node.inEdge && !node.signed) { this.buildSign(node); node.signed = true; }
     }
   }
-  // The first edge: on a line near the middle of the world.
+  // The first edge: a depot's piece of line near the middle of the world (the ride starts asleep in its
+  // sleeping shed: main.js), or else on the line nearest the middle.
   start() {
     let best = null, bd = Infinity;
     for (const l of this.lineById.values()) {
-      const m = l.pts[l.pts.length >> 1], d = Math.hypot(m[0], m[2]);
+      const m = l.depot ?? { x: l.pts[l.pts.length >> 1][0], z: l.pts[l.pts.length >> 1][2] }, d = Math.hypot(m.x, m.z) + (l.depot ? 0 : 2000);
       if (d < bd) { bd = d; best = l; }
     }
-    const n = this.node(best.from, 'out');
-    this.generateOuts(n);
-    return n.outs[0];
+    const { fwd } = this.line(best);
+    return best.depot ? this.line(best).at[`${best.id}@0|f`] : fwd;
   }
 
   // Build every route ahead of the train out to LOOKAHEAD, and ask for the plan further round.
@@ -267,7 +331,8 @@ export class PlannedNetwork extends TrackNetwork {
     for (const [id, [a, b]] of this.pieces) {
       if (keep.has(id)) continue;
       if ([a.from.pos, a.mid, a.to.pos].some((p) => p.distanceTo(pos) < KEEP)) continue;
-      for (const e of [a, b]) {
+      const yard = this.pieces.get(id).extra ?? [];
+      for (const e of [a, b, ...yard]) {
         this.edges.delete(e);
         for (const o of e.objects) {
           this.scene.remove(o);
@@ -279,7 +344,7 @@ export class PlannedNetwork extends TrackNetwork {
         e.from.outs = []; e.from.built = false; e.from.isJunction = false;
         if (e.to.inEdge === e) e.to.inEdge = null;
       }
-      this.unindexEdge(a);
+      for (const e of [a, ...yard]) this.unindexEdge(e);
       this.pieces.delete(id);
       this.onEdgeRemoved?.(a);
     }
