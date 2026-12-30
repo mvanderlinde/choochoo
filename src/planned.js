@@ -18,6 +18,8 @@ const V3 = THREE.Vector3;
 const LOOKAHEAD = 1500;  // build this much track ahead on every route (m)
 const KEEP = 2500;       // ...and take away pieces this far from the train
 const READY = 4500;      // have the plan for everywhere within this far of the train
+const AROUND = 1300;     // ...and build every piece within this far of it, whichever way (the minimap
+                         // shows all of them: past its edge, ~1 km, so it never shows one unfinished)
 
 export class PlannedNetwork extends TrackNetwork {
   constructor(scene, seed, biome = null) {
@@ -27,6 +29,7 @@ export class PlannedNetwork extends TrackNetwork {
     this.arms = new Map();    // switch key -> its junction's data and the arm
     this.lineAt = new Map();  // switch key -> the line leaving it
     this.lineById = new Map();
+    this.loopArms = [];       // the switches onto summit loops
     this.nodes = new Map();   // "key|in" / "key|out" -> node
     this.pieces = new Map();  // piece id -> [edge one way, edge the other way]
     this.workers = [];
@@ -82,14 +85,17 @@ export class PlannedNetwork extends TrackNetwork {
     if (entry === true) return;
     for (const v of result.verts) {
       v.armAt = new Map(v.arms.map((a) => [a.key, a]));
-      for (const a of v.arms) this.arms.set(a.key, { v, a });
+      for (const a of v.arms) { this.arms.set(a.key, { v, a }); if (a.loop) this.loopArms.push({ a, pts: v.curves.find((c) => c.summit)?.pts ?? [[a.x, a.y, a.z]] }); }
     }
     for (const l of result.lines) {
       if (this.lineById.has(l.id)) continue;
       this.lineById.set(l.id, l);
       this.lineAt.set(l.from, l); this.lineAt.set(l.to, l);
+      l.box = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const [x, , z] of l.pts) { l.box[0] = Math.min(l.box[0], x); l.box[1] = Math.min(l.box[1], z); l.box[2] = Math.max(l.box[2], x); l.box[3] = Math.max(l.box[3], z); }
     }
     this.cells.set(k, true);
+    this.aroundAt = null; // (build round the train again, with this square's pieces)
     entry?.done?.();
   }
   // the plan for a square, right now (if the train's got ahead of the worker)
@@ -217,6 +223,30 @@ export class PlannedNetwork extends TrackNetwork {
       seen.add(n);
       this.generateOuts(n);
       for (const e of n.outs) queue.push([e.to, dist + e.length]);
+    }
+    this.buildAround(this.trainPos);
+  }
+  // Every line, and every junction's curves, within AROUND of p, whichever way they go from the
+  // train (every 40 m the train goes). There are no dead ends: a branch not taken still leads
+  // somewhere, so it's on the minimap too.
+  buildAround(p) {
+    if (this.aroundAt && this.aroundAt.distanceTo(p) < 40) return;
+    this.aroundAt = p.clone();
+    const R = AROUND;
+    for (const l of this.lineById.values()) {
+      const [x0, z0, x1, z1] = l.box;
+      if (p.x < x0 - R || p.x > x1 + R || p.z < z0 - R || p.z > z1 + R) continue;
+      if (!l.pts.some(([x, , z]) => (x - p.x) ** 2 + (z - p.z) ** 2 < R * R)) continue;
+      // (from whichever end's junction is in yet: no planning a square here and now for it, as
+      // generateOuts would; the other gets its curves once its square comes in from the worker)
+      const ends = [l.from, l.to].filter((k) => this.arms.has(k));
+      if (ends.length) this.generateOuts(this.node(ends[0], 'out'));
+      // (and the curves through the junctions at both ends)
+      for (const k of ends) this.generateOuts(this.node(k, 'in'));
+    }
+    // (summit loops: from their switch)
+    for (const { a, pts } of this.loopArms) {
+      if (pts.some(([x, , z]) => (x - p.x) ** 2 + (z - p.z) ** 2 < R * R)) this.generateOuts(this.node(a.key, 'out'));
     }
   }
 

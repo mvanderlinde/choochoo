@@ -6,7 +6,8 @@ import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 // the land underneath (water, and each biome's colour), so at a junction you can see what's down
 // each way. M toggles it (remembered between visits).
 // Only track the train has come along or can still reach is drawn: a branch not taken drops off the
-// map as soon as the train passes its junction (in the 3D world it stays until it's far away).
+// map as soon as the train passes its junction (in the 3D world it stays until it's far away), as it's
+// a dead end. Planned track (?tracks=planned) has none, so all of it is drawn.
 // AHEAD is kept small enough that the map never shows track being generated, or the end of the
 // track that's been generated so far: rides measured with the map's shape put the nearest of those
 // at about 820 m (on winding lowland track), so 700 m leaves a margin.
@@ -137,8 +138,10 @@ export class Minimap {
     ctx.setLineDash([]);
 
     // the track: what's behind us and every way we can still go, then the way we're going on top
+    // (planned track has no dead ends, so it's all shown: every piece built round the train)
     const shown = new Set([...this.train.history, this.train.edge]), stack = [this.train.edge.to];
-    while (stack.length) for (const e of stack.pop().outs) if (!shown.has(e)) { shown.add(e); stack.push(e.to); }
+    if (this.net.pieces) for (const [a] of this.net.pieces.values()) shown.add(a);
+    else while (stack.length) for (const e of stack.pop().outs) if (!shown.has(e)) { shown.add(e); stack.push(e.to); }
     const near = [];
     for (const e of shown) if (Math.hypot(e.mid.x - P.x, e.mid.z - P.z) < reach + e.length / 2) near.push(e);
     const px = 1 / s; // one screen pixel, in metres
