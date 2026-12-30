@@ -57,7 +57,7 @@ export function planCell(seed, [ci, cj]) {
       const l = a.line;
       if (!outLines.has(l.id)) outLines.set(l.id, { id: l.id, from: key(l.p, l.armP), to: key(l.q, l.armQ), pts: linePts(l.route).map(pt), station: l.route.station ? { x: l.route.station.x, z: l.route.station.z, y: l.route.station.y } : null,
         depot: l.route.depot ? { x: l.route.depot.x, z: l.route.depot.z, y: l.route.depot.y, side: l.route.depot.side } : null,
-        grand: l.route.grand ? (({ x, z, y, t, kind, L1, L2, flat }) => ({ x, z, y, t, kind, L1, L2, flat }))(l.route.grand) : null });
+        grand: l.route.grand ? (({ x, z, y, t, kind, W, S, L1, L2, flat }) => ({ x, z, y, t, kind, W, S, L1, L2, flat }))(l.route.grand) : null });
     }
   }
   return { verts, lines: [...outLines.values()] };

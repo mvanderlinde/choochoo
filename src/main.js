@@ -467,7 +467,7 @@ function depotView(pos, look) {
 function drawbridgeAhead() {
   for (const { edge, start } of train.routeAhead(600)) {
     const cr = edge.crossing;
-    if (cr?.draw && cr.leaves) return { cr, dist: start + edge.length / 2 + cr.draw.stop };
+    if (cr?.draw && cr.leaves) return { cr, dist: start + edge.length / 2 + cr.draw.stop, side: edge === cr.edge ? 1 : -1 };
   }
   return null;
 }
@@ -677,7 +677,7 @@ renderer.setAnimationLoop(() => {
   yard = yardAhead();
   throttle = depotAssist(yard, throttle, dt);
   drawNow = drawbridgeAhead();
-  if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed);
+  if (drawNow) grandCrossings.trainAt(drawNow.cr, drawNow.dist, train.speed, drawNow.side);
   throttle = drawAssist(drawNow, throttle);
   train.update(dt, throttle);
   net.dirt = train.dirt.amount;

@@ -146,7 +146,7 @@ export class CrossingManager {
     const style = styles[Math.floor(rand() * styles.length)];
     const K = river ? RIVER : HIGHWAY, c = new V3(g.x, g.y, g.z), t = new V3(g.t[0], 0, g.t[1]);
     const opts = {
-      L1: Math.min(g.L1, MAX_LEN), L2: Math.min(g.L2, MAX_LEN), W: K.W, S: K.S, style, key,
+      L1: Math.min(g.L1, MAX_LEN), L2: Math.min(g.L2, MAX_LEN), W: g.W ?? K.W, S: g.S ?? K.S, style, key,
       color: style === 'suspension' ? ['orange', 'orange', 'red', 'blue'][Math.floor(rand() * 4)] : style === 'viaduct' ? (rand() < 0.6 ? 'stone' : 'brick') : null,
       approach: style === 'towers' || style === 'arch' ? 'granite' : rand() < 0.3 ? 'brick' : 'stone',
       need: designReach(style, river),
@@ -221,7 +221,7 @@ export class CrossingManager {
     const rand = mulberry32(cr.seed);
     const bridge = buildGrandBridge(e, cr.span, { river: cr.river, gy: cr.gy, style: cr.style, color: cr.color, approach: cr.approach, draw: cr.draw }, naturalHeight);
     this.add(cr, bridge);
-    if (cr.draw) { cr.leaves = bridge.userData.leaves; cr.signal = bridge.userData.signal; this.setDraw(cr, 0); }
+    if (cr.draw) { cr.leaves = bridge.userData.leaves; cr.signals = bridge.userData.signals; this.setDraw(cr, 0); }
     if (cr.river) this.launchShips(cr, rand);
     else this.buildHighway(cr, rand);
     this.markDirty(cr);
@@ -349,10 +349,12 @@ export class CrossingManager {
   }
 
   // ---------- drawbridges ----------
-  // The train's head is `dist` metres short of the place to stop before drawbridge cr.
-  trainAt(cr, dist, speed) {
+  // The train's head is `dist` metres short of the place to stop before drawbridge cr, coming from
+  // its -z end (side 1: the way its edge goes) or its +z end (-1: on the planned railway, either way).
+  trainAt(cr, dist, speed, side = 1) {
     const d = cr.draw;
     d.dist = dist; d.speed = speed; d.seen = performance.now();
+    if (d.state === 'down' || d.state === 'done') d.side = side;
     if (d.state === 'down' && dist > 25 && dist < DRAW.trigger && cr.leaves) {
       d.state = 'waiting';
       this.launchTall(cr);
@@ -365,7 +367,7 @@ export class CrossingManager {
     cr.draw.angle = angle;
     for (const lf of cr.leaves) lf.rotation.x = lf.userData.dir * angle;
     const stop = this.drawClosed(cr);
-    cr.signal.red.visible = stop; cr.signal.green.visible = !stop;
+    for (const sg of cr.signals) { sg.red.visible = stop; sg.green.visible = !stop; }
   }
 
   // the tall ship comes up the river from out of sight, in the middle of the channel
@@ -418,8 +420,9 @@ export class CrossingManager {
     const D = cr.tall?.dir ?? cr.lastDir ?? 1, k = clamp(1.7 / aspect, 1, 2.6), t = cr.draw.t ?? 0;
     cr.lastDir = D;
     const stage = { waiting: 0, raising: t, up: 1, lowering: 1 + t, done: 2 }[cr.draw.state] ?? 0;
-    cr.at(D * (165 - stage * 12) * k, -20 - 48 * k + stage * 10, cr.c.y + 12 + stage * 3, pos);
-    cr.at(0, -15, cr.c.y + 9, look);
+    const W = cr.draw.side ?? 1; // (towards the train's end of the bridge)
+    cr.at(D * (165 - stage * 12) * k, W * (-20 - 48 * k + stage * 10), cr.c.y + 12 + stage * 3, pos);
+    cr.at(0, W * -15, cr.c.y + 9, look);
   }
 
   // ---------- the highway ----------

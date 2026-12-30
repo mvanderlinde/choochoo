@@ -979,10 +979,11 @@ function stopSpots(l, kind) {
 // cutting under it), and the line ramps up onto it at no more than GRAND_RAMP.
 const GRAND = {
   chance: 1, // (every line with room for one, and no depot or station)
-  // (as crossings.js has them: half the river's or highway's width, the banks either side, and the
-  // least it must reach either way from the line; the bridge is level this far either side of the
+  // (half the river's or highway's width, the banks either side, and the least it must reach either
+  // way from the line, as crossings.js has them; but the river a little narrower than the grown
+  // track's, W 52 and S 60, so it fits in more lines' strips; the bridge is level this far either side of the
   // line, which is at least what every design needs: designReach in grandbridges.js)
-  river: { W: 52, S: 60, min: 320, flat: 135, deck: WATER_Y + 24 },
+  river: { W: 44, S: 50, min: 320, flat: 135, deck: WATER_Y + 24 },
   highway: { W: 17, S: 30, min: 450, flat: 80, deck: WATER_Y + 19 },
 };
 export const GRAND_PIECE = 60; // (the bridge's piece of line in the game: this far on past its level deck either way)
@@ -1003,8 +1004,8 @@ function grandSpots(l) {
     return tri(l.p, l.sides[0], l.sides[1]) || tri(l.q, l.sides[0], l.sides[1]);
   };
   const bw0 = biomeWeights((l.p.x + l.q.x) / 2, (l.p.z + l.q.z) / 2), snow = snowiness(bw0) > 0.08;
-  const roll = hash(0, 9, 4, hashStr(l.id) ^ l.seed)();
-  for (const kind of snow ? ['highway'] : roll < 0.62 ? ['river', 'highway'] : ['highway']) {
+  // (a river if there's room for one: they're the best, with their ships, but they need the most room)
+  for (const kind of snow ? ['highway'] : ['river', 'highway']) {
     const K = GRAND[kind], pad = K.W + K.S, end = K.flat + GRAND_PIECE + 40;
     for (let c = end; c <= L - end; c += 16) {
       let [x, z] = along(r, c);
@@ -1051,7 +1052,7 @@ function grandSpots(l) {
         const [px, pz] = along(r, c + d);
         lo = Math.max(lo, naturalHeight(px, pz) - 1);
       }
-      out.push({ s: c, x, z, t, kind, L1: ext[0], L2: ext[1], lo, flat: K.flat, chord: [x0, z0, x1, z1] });
+      out.push({ s: c, x, z, t, kind, W: K.W, S: K.S, L1: ext[0], L2: ext[1], lo, flat: K.flat, chord: [x0, z0, x1, z1] });
     }
     if (out.length) break;
   }

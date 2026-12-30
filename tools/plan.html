@@ -184,7 +184,7 @@ for (const st of stationList) { ctx.beginPath(); ctx.ellipse(sx(st.x), sz(st.z),
 // grand bridges: their rivers (blue) and highways (grey), as wide as they're carved
 const grandList = plan.lines.filter((l) => l.route?.grand).map((l) => l.route.grand);
 for (const g of grandList) {
-  const a = [-g.t[1], g.t[0]], w = g.kind === 'river' ? 52 + 60 : 17 + 30;
+  const a = [-g.t[1], g.t[0]], w = g.W + g.S;
   ctx.strokeStyle = g.kind === 'river' ? 'rgba(60,140,255,0.55)' : 'rgba(170,170,170,0.6)'; ctx.lineCap = 'round';
   ctx.lineWidth = Math.max(2, Math.abs(sx(g.x + 2 * w) - sx(g.x)));
   ctx.beginPath(); ctx.moveTo(sx(g.x - a[0] * g.L1), sz(g.z - a[1] * g.L1)); ctx.lineTo(sx(g.x + a[0] * g.L2), sz(g.z + a[1] * g.L2)); ctx.stroke();

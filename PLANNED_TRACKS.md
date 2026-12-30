@@ -83,14 +83,17 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   - The corridor has to fit inside the line's strip, with its banks (so clear of every other line), and
     keep clear of the line's junctions, of the line itself where it carries on, and of summit loops. It
     reaches as far as it can either way, up to 1.5 km, and at least 320 m for a river or 450 m for a
-    highway (as on the grown track). In the snow it's always a highway.
+    highway (as on the grown track). It's a river wherever there's room for one (they're the best, with
+    their ships), a little narrower than the grown track's so more lines have room; in the snow it's
+    always a highway.
   - The bridge is level across the corridor and its banks, high enough for the ships (or, over a
     highway, for the game to sink the highway into a cutting under it), and clear of the land at either
     end. It's as near the height the line would be anyway as that lets it be, and at most 20 m above or
     below it. The line ramps up (or down) onto it at no more than 5.5%.
   - In the game it's the middle of three pieces of the line, like a depot's. Its river or highway is
     made as soon as the line is built, before its track. The design is picked from the line, so it's the
-    same each time it's built. The train can cross either way.
+    same each time it's built. The train can cross either way: a drawbridge has a signal at each end,
+    and the camera watches the show from the train's end.
   - The plan is worked out over the land without the rivers and highways (they come from the plan): in
     the background worker that's just the land, and when the train gets ahead of the worker and the
     plan is worked out in the game, the ones already carved are set aside while it does.
@@ -130,10 +133,8 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   for every 11 km of line in the plan, but riding at random, one every ~84 km (the grown track, with a
   clean train: every ~63 km; a dirty train finds them much more often there). Most lines are too short
   for one (it needs 520 m of line).
-- **Grand bridges are mostly over highways** (44 of 60 in ten worlds): a river, with its banks, needs a
-  wider strip than most lines have. On the grown track about 6 in 10 are rivers.
-- **A drawbridge's signal faces only one way**: going the other way, the train still stops for the
-  tall ship, but at the back of the signal.
+- **A little under half the grand bridges are over rivers** (30 of 64 in ten worlds; on the grown track
+  about 6 in 10): a river, with its banks, needs a wider strip than many lines have.
 - **Planning is about 1.3x slower** than it was before the gentle-country fixes (the game starts about
   a second later, in 3-5 s).
 - **A few mountain lines can't be routed at all** and are left out (seed 5 `1,-1|1,0`, seed 10
