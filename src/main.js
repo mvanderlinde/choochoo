@@ -51,7 +51,7 @@ const seed = Number(new URLSearchParams(location.search).get("seed")) || Number(
 setClimateSeed(seed);
 setStartBiome(new URLSearchParams(location.search).get('biome')); // e.g. ?biome=christmas
 // ?tracks=planned: the railway planned for the whole world up front (planned.js), instead of grown
-// out from the train (work in progress: no grand bridges on it yet)
+// out from the train
 const planned = new URLSearchParams(location.search).get('tracks') === 'planned';
 const net = planned ? new PlannedNetwork(scene, seed, new URLSearchParams(location.search).get('biome')) : new TrackNetwork(scene, seed);
 if (planned) await net.ready; // (the plan for round the start, from the background worker)
@@ -64,6 +64,7 @@ net.blocked = (x, z) => depots.near(x, z, 12) || grandCrossings.blocks(x, z); //
 net.planCrossing = (c, t, rand) => grandCrossings.plan(c, t, rand);
 roads.terrain = terrain; roads.depots = depots; terrain.depots = depots; stations.terrain = terrain;
 roads.crossings = grandCrossings; terrain.crossings = grandCrossings; grandCrossings.terrain = terrain;
+net.crossings = grandCrossings; // (the planned railway's grand bridges: planned.js)
 // ?bridge=1 for lots of grand bridges, or ?bridge=suspension (cantilever, towers, arch, stayed, viaduct) for lots of one design
 const bridgeParam = new URLSearchParams(location.search).get('bridge');
 if (bridgeParam) { net.grandEvery = 2; if (STYLES.includes(bridgeParam)) grandCrossings.force = bridgeParam; }
@@ -526,7 +527,7 @@ const shotPos = new THREE.Vector3(), shotLook = new THREE.Vector3();
 // The grand bridge the engine is on, from a little way onto it until the end of it.
 function grandBridgeNow() {
   for (const cr of grandCrossings.list) {
-    if (!cr.edge || !cr.span || cr.edge !== train.edge) continue;
+    if (!cr.edge || !cr.span || (cr.edge !== train.edge && cr.edge.twin !== train.edge)) continue; // (planned track: either way over it)
     const mid = cr.edge.length / 2, z = bridgeZ(cr);
     if (z > cr.span.a - mid + 15 && z < cr.span.b - mid - 4) return cr;
   }

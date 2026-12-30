@@ -133,6 +133,36 @@ export class CrossingManager {
     return cr;
   }
 
+  // A grand bridge's river or highway from the planned railway (plan.js: where it is, which way the
+  // line crosses it, how far it reaches either side, and the bridge's height), for the line `key`. The
+  // design is picked from the line, so it's the same whenever the line's built again; if its river or
+  // highway is still there from last time, it's that one.
+  place(g, key) {
+    for (const cr of this.list) if (cr.key === key) { cr.released = false; return cr; }
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+    const rand = mulberry32((h ^ 0x5bd1e995) >>> 0), river = g.kind === 'river';
+    const styles = this.force && (river || HIGHWAY_STYLES.includes(this.force)) ? [this.force] : river ? RIVER_STYLES : HIGHWAY_STYLES;
+    const style = styles[Math.floor(rand() * styles.length)];
+    const K = river ? RIVER : HIGHWAY, c = new V3(g.x, g.y, g.z), t = new V3(g.t[0], 0, g.t[1]);
+    const opts = {
+      L1: Math.min(g.L1, MAX_LEN), L2: Math.min(g.L2, MAX_LEN), W: K.W, S: K.S, style, key,
+      color: style === 'suspension' ? ['orange', 'orange', 'red', 'blue'][Math.floor(rand() * 4)] : style === 'viaduct' ? (rand() < 0.6 ? 'stone' : 'brick') : null,
+      approach: style === 'towers' || style === 'arch' ? 'granite' : rand() < 0.3 ? 'brick' : 'stone',
+      need: designReach(style, river),
+      draw: river && style === 'towers' ? { Zl: DRAW.Zl, stop: DRAW.stop, state: 'down', angle: 0, t: 0 } : null,
+      seed: Math.floor(rand() * 1e9),
+    };
+    const a = rightOf(t);
+    if (!river) opts.prof = this.highwayProfile(c, a, opts.L1, opts.L2);
+    const cr = new Crossing(g.kind, c, t, opts);
+    cr.gy = (river ? WATER_Y : cr.profAt(0)) - c.y;
+    carvers.add(cr);
+    this.list.add(cr);
+    if (this.terrain) this.markDirty(cr);
+    return cr;
+  }
+
   // How far the corridor can reach from c in direction sg*a before it would run into other track,
   // a town, a depot, a road or another crossing (or, for a highway, a lake).
   scan(c, a, sg, K, kind) {

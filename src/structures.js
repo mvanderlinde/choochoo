@@ -8,8 +8,8 @@ import { stoneTexture } from './textures.js';
 
 const V3 = THREE.Vector3;
 export const rightOf = (t) => new V3(-t.z, 0, t.x).normalize();
-const TUNNEL_ABOVE = 10;  // land this much above the track -> tunnel
-const BRIDGE_BELOW = 6;   // land this much below the track -> bridge
+export const TUNNEL_ABOVE = 10;  // land this much above the track -> tunnel
+export const BRIDGE_BELOW = 6;   // land this much below the track -> bridge
 const MIN_SPAN = 30;      // shorter tunnels/bridges in the middle of an edge are just cut/filled
 const ARCH_R = 3.6, ARCH_Y = 3.2; // tunnel arch: walls up to ARCH_Y, then a half circle
 

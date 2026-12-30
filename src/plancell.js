@@ -2,7 +2,7 @@
 // each line leaves, and the curves through them) and the routes of the lines from them. Plain data,
 // so it can come from the background worker (planworker.js) or, if the train ever gets ahead of
 // that, be worked out on the spot.
-import { planArea, routeLine, junctionCurves, settle, isolated, settleHeights } from './plan.js';
+import { planArea, routeLine, junctionCurves, settle, isolated, settleHeights, linePts } from './plan.js';
 
 export const CELL = 3000;        // the squares (m)
 const NEAR = 1000;               // (junctions this far round the square are worked out too: turning loops
@@ -55,8 +55,9 @@ export function planCell(seed, [ci, cj]) {
     });
     for (const a of v.arms) if (live(a)) {
       const l = a.line;
-      if (!outLines.has(l.id)) outLines.set(l.id, { id: l.id, from: key(l.p, l.armP), to: key(l.q, l.armQ), pts: l.route.pts.map(pt), station: l.route.station ? { x: l.route.station.x, z: l.route.station.z, y: l.route.station.y } : null,
-        depot: l.route.depot ? { x: l.route.depot.x, z: l.route.depot.z, y: l.route.depot.y, side: l.route.depot.side } : null });
+      if (!outLines.has(l.id)) outLines.set(l.id, { id: l.id, from: key(l.p, l.armP), to: key(l.q, l.armQ), pts: linePts(l.route).map(pt), station: l.route.station ? { x: l.route.station.x, z: l.route.station.z, y: l.route.station.y } : null,
+        depot: l.route.depot ? { x: l.route.depot.x, z: l.route.depot.z, y: l.route.depot.y, side: l.route.depot.side } : null,
+        grand: l.route.grand ? (({ x, z, y, t, kind, L1, L2, flat }) => ({ x, z, y, t, kind, L1, L2, flat }))(l.route.grand) : null });
     }
   }
   return { verts, lines: [...outLines.values()] };

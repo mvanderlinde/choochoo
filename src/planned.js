@@ -10,9 +10,10 @@
 // junction (where it picks a curve onto another line: left or right) or heading out of it (onto the
 // line). Edges are built as the train comes near them and taken away again once it's gone by.
 import * as THREE from 'three';
-import { TrackNetwork, Edge } from './tracks.js';
-import { findSpans, rightOf } from './structures.js';
-import { mulberry32 } from './heights.js';
+import { TrackNetwork, Edge, grandSpans } from './tracks.js';
+import { findSpans, rightOf, TUNNEL_ABOVE, BRIDGE_BELOW } from './structures.js';
+import { mulberry32, carvers, naturalHeight } from './heights.js';
+import { GRAND_PIECE } from './plan.js';
 import { CELL, planCell } from './plancell.js';
 
 const V3 = THREE.Vector3;
@@ -78,7 +79,7 @@ export class PlannedNetwork extends TrackNetwork {
     // (no workers at all: work them out here, one a frame)
     if (!this.workers.some((w) => !w.dead) && this.queue.length && !this.pumping) {
       this.pumping = true;
-      setTimeout(() => { this.pumping = false; const e = this.queue.shift(); if (e) this.take(e.cell, planCell(this.seed, e.cell)); this.pump(); }, 0);
+      setTimeout(() => { this.pumping = false; const e = this.queue.shift(); if (e) this.take(e.cell, bare(() => planCell(this.seed, e.cell))); this.pump(); }, 0);
     }
   }
   take([i, j], result) {
@@ -108,7 +109,7 @@ export class PlannedNetwork extends TrackNetwork {
         if (this.cells.get(k) === true) continue;
         const entry = this.cells.get(k);
         if (entry) this.queue = this.queue.filter((e) => e !== entry);
-        this.take([i, j], planCell(this.seed, [i, j]));
+        this.take([i, j], bare(() => planCell(this.seed, [i, j])));
         this.slowPlans = (this.slowPlans ?? 0) + 1; // (how often the worker fell behind)
       }
     }
@@ -122,7 +123,7 @@ export class PlannedNetwork extends TrackNetwork {
       // (where the switch is: from its junction, or else from the end of the line it's on; or, for
       // either end of a depot's piece of line, there)
       const a = this.arms.get(key)?.a, l = this.lineAt.get(key), e = l && (l.from === key ? l.pts[0] : l.pts[l.pts.length - 1]);
-      const cut = key.includes('@') && this.depotCut(this.lineById.get(key.split('@')[0])), c = cut && cut.ends[+key.split('@')[1]];
+      const cut = key.includes('@') && this.cutOf(this.lineById.get(key.split('@')[0])), c = cut && cut.ends[+key.split('@')[1]];
       n = this.makeNode(a ? new V3(a.x, a.y, a.z) : c ? new V3(c[0], c[1], c[2]) : e ? new V3(e[0], e[1], e[2]) : new V3(), 0, 0, 0, 0, 0);
       n.key = key; n.dir = dir; n.id = id;
       this.nodes.set(id, n);
@@ -133,30 +134,35 @@ export class PlannedNetwork extends TrackNetwork {
   // A line's track, both ways: the first edge each way (fwd: from its `from` switch; back: from its
   // `to` switch). A line with a depot is in three pieces: up to the depot, past it (where its yard is
   // beside the line: a loop off the line and back, which only the train going the first way can turn
-  // into, like a real depot's points), and on from it.
+  // into, like a real depot's points), and on from it. So is a line with a grand bridge: its middle
+  // piece is the bridge (crossings.js builds it, with its river or highway).
   line(l) {
     const out = (k) => this.node(k, 'out'), inn = (k) => this.node(k, 'in');
-    if (!l.depot) {
+    if (!l.depot && !l.grand) {
       const [f, r] = this.piece(l.id, l.pts, out(l.from), inn(l.to), [out(l.to), inn(l.from)], { station: l.station });
       return { fwd: f, back: r };
     }
-    const cut = this.depotCut(l), k0 = `${l.id}@0`, k1 = `${l.id}@1`;
+    // (a grand bridge's river or highway reshapes the land, so it's there before any of the line's track)
+    const grand = l.grand && this.crossings ? this.crossings.place(l.grand, l.id) : null;
+    const cut = this.cutOf(l), k0 = `${l.id}@0`, k1 = `${l.id}@1`;
     const [f0, r0] = this.piece(`${l.id}/0`, cut.pts[0], out(l.from), this.node(k0, 'f'), [this.node(k0, 'b'), inn(l.from)]);
-    const [f1, r1] = this.piece(`${l.id}/1`, cut.pts[1], this.node(k0, 'f'), this.node(k1, 'f'), [this.node(k1, 'b'), this.node(k0, 'b')], { depot: l.depot });
+    const [f1, r1] = this.piece(`${l.id}/1`, cut.pts[1], this.node(k0, 'f'), this.node(k1, 'f'), [this.node(k1, 'b'), this.node(k0, 'b')], { depot: l.depot, grand });
     const [f2, r2] = this.piece(`${l.id}/2`, cut.pts[2], this.node(k1, 'f'), inn(l.to), [out(l.to), this.node(k1, 'b')]);
     return { fwd: f0, back: r2, at: { [`${k0}|f`]: f1, [`${k1}|f`]: f2, [`${k1}|b`]: r1, [`${k0}|b`]: r0 } };
   }
   // Where a line's depot piece starts and ends (200 m either side of the depot's middle, as on the grown
-  // track): the line's points cut there, into three.
-  depotCut(l) {
+  // track), or its grand bridge's (GRAND_PIECE on past the level deck either side): the line's points
+  // cut there, into three.
+  cutOf(l) {
     if (l.cut) return l.cut;
+    const at0 = l.depot ?? l.grand, H = l.depot ? 200 : l.grand.flat + GRAND_PIECE;
     const P = l.pts, S = [0];
     for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]));
     let sc = 0, bd = Infinity;
     for (let i = 1; i < P.length; i++) {
       const [ax, , az] = P[i - 1], [bx, , bz] = P[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((l.depot.x - ax) * dx + (l.depot.z - az) * dz) / L2));
-      const d = (ax + dx * t - l.depot.x) ** 2 + (az + dz * t - l.depot.z) ** 2;
+      const t = Math.max(0, Math.min(1, ((at0.x - ax) * dx + (at0.z - az) * dz) / L2));
+      const d = (ax + dx * t - at0.x) ** 2 + (az + dz * t - at0.z) ** 2;
       if (d < bd) { bd = d; sc = S[i - 1] + t * (S[i] - S[i - 1]); }
     }
     const at = (s) => {
@@ -165,7 +171,7 @@ export class PlannedNetwork extends TrackNetwork {
       const t = (s - S[i - 1]) / Math.max(1e-6, S[i] - S[i - 1]);
       return P[i - 1].map((v, k) => v + (P[i][k] - v) * t);
     };
-    const s0 = sc - 200, s1 = sc + 200, e0 = at(s0), e1 = at(s1);
+    const s0 = sc - H, s1 = sc + H, e0 = at(s0), e1 = at(s1);
     // (the points in between, not too near the cuts)
     const mid = (a, b) => P.filter((p, i) => S[i] > a + 1 && S[i] < b - 1);
     return (l.cut = { ends: [e0, e1], pts: [[P[0], ...mid(0, s0), e0], [e0, ...mid(s0, s1), e1], [e1, ...mid(s1, S[S.length - 1]), P[P.length - 1]]] });
@@ -174,13 +180,16 @@ export class PlannedNetwork extends TrackNetwork {
   // A piece of the plan as an edge from node `from` (and, the other way, to it): drawn the first way.
   // (stop: a line's station or depot, from the plan: built by main.js, via onEdgeAdded; and a depot's
   // yard loop then, here)
-  piece(id, pts, from, to, back, { station = null, depot = null } = {}) {
+  piece(id, pts, from, to, back, { station = null, depot = null, grand = null } = {}) {
     let pair = this.pieces.get(id);
     if (pair) return pair;
     const p = pts.map(([x, y, z]) => new V3(x, y, z)), q = p.map((v) => v.clone()).reverse();
     const a = new Edge(from, p), b = new Edge(back[0], q);
     a.to = to; b.to = back[1];
-    a.spans = findSpans(a, { depot: !!depot });
+    // (a bridge or tunnel at the start carries on from the piece before: they meet at the same point)
+    const n0 = naturalHeight(p[0].x, p[0].z) - p[0].y;
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > TUNNEL_ABOVE ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null });
+    if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
     if (station) {
@@ -351,4 +360,11 @@ export class PlannedNetwork extends TrackNetwork {
   }
 }
 
+// (the plan is worked out over the land as the seed makes it, without the rivers and highways under
+// the grand bridges carved into it, as in the background worker: they come from the plan)
+function bare(f) {
+  const kept = [...carvers];
+  carvers.clear();
+  try { return f(); } finally { for (const c of kept) carvers.add(c); }
+}
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }

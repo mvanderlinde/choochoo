@@ -181,6 +181,16 @@ const stationList = plan.lines.filter((l) => l.route?.station).map((l) => l.rout
 ctx.lineWidth = 2; ctx.strokeStyle = '#ffb347';
 for (const st of stationList) { ctx.beginPath(); ctx.ellipse(sx(st.x), sz(st.z), Math.max(3, Math.abs(sx(st.x + 105) - sx(st.x))), Math.max(3, Math.abs(sz(st.z + 105) - sz(st.z))), 0, 0, 7); ctx.stroke(); }
 
+// grand bridges: their rivers (blue) and highways (grey), as wide as they're carved
+const grandList = plan.lines.filter((l) => l.route?.grand).map((l) => l.route.grand);
+for (const g of grandList) {
+  const a = [-g.t[1], g.t[0]], w = g.kind === 'river' ? 52 + 60 : 17 + 30;
+  ctx.strokeStyle = g.kind === 'river' ? 'rgba(60,140,255,0.55)' : 'rgba(170,170,170,0.6)'; ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(2, Math.abs(sx(g.x + 2 * w) - sx(g.x)));
+  ctx.beginPath(); ctx.moveTo(sx(g.x - a[0] * g.L1), sz(g.z - a[1] * g.L1)); ctx.lineTo(sx(g.x + a[0] * g.L2), sz(g.z + a[1] * g.L2)); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
 function radius(a, b, c) {
   const ab = Math.hypot(b.x - a.x, b.z - a.z), bc = Math.hypot(c.x - b.x, c.z - b.z), ca = Math.hypot(a.x - c.x, a.z - c.z);
   const area2 = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
@@ -278,6 +288,7 @@ const rows = [
   ['Mountains / with a summit loop', `${plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1).length} / ${plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1 && m.reserve).length}`],
   ['Mountains without one, and why', plan.sites.filter((m) => m.mountain && m.x > x0 && m.x < x1 && m.z > z0 && m.z < z1 && !m.reserve).map((m) => m.noLoop ?? '?').join('; ') || 'none'],
   ['Summit loops', summitInfo.join('; ') || 'none'],
+  ['Grand bridges (blue: over a river, grey: over a highway) / km of line per grand bridge', `${grandList.length} / ${grandList.length ? (total / 1000 / grandList.length).toFixed(2) : '-'}`],
   ['Stations (orange circles: their towns) / km of line per station', `${stationList.length} / ${stationList.length ? (total / 1000 / stationList.length).toFixed(2) : '-'}`],
   ['Highest track / track above 150 m', `${top.toFixed(0)} m / ${(high / 1000).toFixed(1)} km`],
   ['Track in tunnel', `${(tun / total * 100).toFixed(1)}%`],

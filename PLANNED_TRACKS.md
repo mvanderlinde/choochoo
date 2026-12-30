@@ -16,9 +16,7 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
 - **Ride it:** add `?tracks=planned` to the game's address. The plan is worked out a 3 km square at a
   time in a background worker (`src/planworker.js`, `src/plancell.js`) and turned into track by
   `src/planned.js`. The ride starts asleep in a depot near the middle of the world, as on the grown
-  track. Not there yet: grand bridges.
-  When grand bridges come, their rivers and highways reshape the land (`carvers` in `heights.js`), and
-  the worker will need to know about them too, or it will plan over the land as it was.
+  track.
 
 ## How it works
 
@@ -51,7 +49,7 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
      country no switch is so low that a curve from it would have to tunnel under the land on the way.
      A line's two switches are never further apart than the line can climb: if they would be, they
      come closer (a curve at one of them is a little steeper, if they have to).
-  3. The line's station or depot, if it has one (below), which may move its switches.
+  3. The line's station, depot or grand bridge, if it has one (below), which may move its switches.
   4. Each line's heights again, between those switches.
   5. Each curve and turning loop, carrying on the lines' grades through the switches, so the ride runs
      smoothly from a line through a junction onto the next line; and each summit loop's changes of
@@ -77,6 +75,25 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
     Each spot is tried out in full, and only taken if the line's switches can climb to and from it
     through its corridor and its heights come out level through it. The train can come to a station
     either way along its line, and it keeps its name if it's built again.
+- **Grand bridges** are part of the plan too (`grandSpots` and `pickStop` in `plan.js`): a line with no
+  depot or station gets one if there's a spot for it. The bridge is over a wide river (with ships) or a
+  six-lane highway, a straight corridor across the line that's carved into the land (`crossings.js`).
+  - The spot is in gentle country (not the swamp or by the sea), and the line is no more than 3 m off
+    straight across the bridge (it's straightened there: `linePts`).
+  - The corridor has to fit inside the line's strip, with its banks (so clear of every other line), and
+    keep clear of the line's junctions, of the line itself where it carries on, and of summit loops. It
+    reaches as far as it can either way, up to 1.5 km, and at least 320 m for a river or 450 m for a
+    highway (as on the grown track). In the snow it's always a highway.
+  - The bridge is level across the corridor and its banks, high enough for the ships (or, over a
+    highway, for the game to sink the highway into a cutting under it), and clear of the land at either
+    end. It's as near the height the line would be anyway as that lets it be, and at most 20 m above or
+    below it. The line ramps up (or down) onto it at no more than 5.5%.
+  - In the game it's the middle of three pieces of the line, like a depot's. Its river or highway is
+    made as soon as the line is built, before its track. The design is picked from the line, so it's the
+    same each time it's built. The train can cross either way.
+  - The plan is worked out over the land without the rivers and highways (they come from the plan): in
+    the background worker that's just the land, and when the train gets ahead of the worker and the
+    plan is worked out in the game, the ones already carved are set aside while it does.
 - A route that crosses over itself with less than 12 m between is tried again. Each background worker
   remembers the routes it has worked out, as most lines are in two or three squares' plans.
 - Each mountain is the middle of its own block. One junction on the line round it has a summit loop:
@@ -113,6 +130,10 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   for every 11 km of line in the plan, but riding at random, one every ~84 km (the grown track, with a
   clean train: every ~63 km; a dirty train finds them much more often there). Most lines are too short
   for one (it needs 520 m of line).
+- **Grand bridges are mostly over highways** (44 of 60 in ten worlds): a river, with its banks, needs a
+  wider strip than most lines have. On the grown track about 6 in 10 are rivers.
+- **A drawbridge's signal faces only one way**: going the other way, the train still stops for the
+  tall ship, but at the back of the signal.
 - **Planning is about 1.3x slower** than it was before the gentle-country fixes (the game starts about
   a second later, in 3-5 s).
 - **A few mountain lines can't be routed at all** and are left out (seed 5 `1,-1|1,0`, seed 10
@@ -126,19 +147,25 @@ Riding 25 km on each of seeds 1-10 (`tools/ride.html`):
 
 | | Original | Planned |
 |---|---|---|
-| Ups and downs per km (gentle country) | 0.92 | 0.89 |
-| Track steeper than 6% (gentle country) | 4.5% | 5.0% |
+| Ups and downs per km (gentle country) | 0.92 | 0.91 |
+| Track steeper than 6% (gentle country) | 4.5% | 5.4% |
 | Steepest (as the game draws it) | 57% | 19% |
-| Track in tunnel | 13% | 4% |
+| Track in tunnel | 13% | 5% |
 | Tunnels in gentle country | 104 | 0 |
-| Bridges over dry land | 8.5% | 6% |
+| Bridges over dry land | 8.5% | 7% |
 | Dead ends | 0 | 0 |
-| Distance between stations | 2.3 km | 2.9 km |
-| Distance between depots (a clean train) | 63 km | 84 km |
+| Distance between stations | 2.3 km | 3.4 km |
+| Distance between depots (a clean train) | 63 km | 28 km |
+| Distance between grand bridges | 13 km | 14 km |
 
-(The original track's numbers vary a little from run to run: the last run before this one had 0.89 ups
-and downs per km, 2.9% steeper than 6%, 62% steepest, 18% tunnel, 76 gentle tunnels and 12% dry
-bridges. The planned track's are the same every time.)
+(Both are noisy: 250 km takes in only a handful of depots and grand bridges, and any change to the
+track changes which way the random ride goes. The planned track's numbers were 0.89 ups and downs per
+km, 5.0% steeper than 6%, 3.9% tunnel, 6.0% dry bridges, 2.9 km between stations and 84 km between
+depots on the run before grand bridges came in, when the plan had the same stations and depots. The
+same route along the plan's lines, ridden in Node before and after grand bridges: 0.83 / 0.84 ups and downs per
+km, 3.87% steeper than 6% both times, tunnel unchanged, dry bridges 5.37% / 5.58%. The original
+track's numbers vary from run to run too: the run before last had 0.89 ups and downs per km, 2.9%
+steeper than 6%, 62% steepest, 18% tunnel, 76 gentle tunnels and 12% dry bridges.)
 
 The planned track is allowed up to 14% in gentle country (the original keeps to 10%), and its lines
 can't cross.

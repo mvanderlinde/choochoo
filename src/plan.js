@@ -12,7 +12,7 @@
 //   the two block centres either side): strips don't overlap, so routes can't cross. The route bends
 //   gently (trains can't turn sharply), winds to ease steep climbs, and keeps to the land where it
 //   can (but may bridge across a bay or inlet of the sea).
-import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp, mountainMask, smooth, mix } from './heights.js';
+import { naturalHeight, mulberry32, WATER_Y, biomeWeights, massifUp, mountainMask, smooth, mix, snowiness } from './heights.js';
 import { coastDistance, mountainCentres } from './biomes.js';
 
 export const SPACING = 1400;   // between block centres (m)
@@ -969,6 +969,127 @@ function stopSpots(l, kind) {
   }
   return (r.spots[kind] = out);
 }
+// ---------- grand bridges ----------
+// Now and then a line crosses a wide river (with big ships) or a six-lane highway on a grand bridge
+// (crossings.js and grandbridges.js build them). The river or highway is a straight corridor across
+// the line, carved into the land; it's planned with the line, and only the line and its own junctions
+// come into it: it has to fit inside the line's strip (so clear of every other line), clear of the
+// line's junctions and of the line itself where it carries on, and of summit loops. The bridge is
+// level across it, high enough for the ships (or over the highway: the game sinks the highway into a
+// cutting under it), and the line ramps up onto it at no more than GRAND_RAMP.
+const GRAND = {
+  chance: 1, // (every line with room for one, and no depot or station)
+  // (as crossings.js has them: half the river's or highway's width, the banks either side, and the
+  // least it must reach either way from the line; the bridge is level this far either side of the
+  // line, which is at least what every design needs: designReach in grandbridges.js)
+  river: { W: 52, S: 60, min: 320, flat: 135, deck: WATER_Y + 24 },
+  highway: { W: 17, S: 30, min: 450, flat: 80, deck: WATER_Y + 19 },
+};
+export const GRAND_PIECE = 60; // (the bridge's piece of line in the game: this far on past its level deck either way)
+const GRAND_MAX = 1500;  // the corridor reaches at most this far either side of the line
+const GRAND_RAMP = 0.055; // up onto the bridge at no more than this (the grown track's ramps are 1 in 16)
+const GRAND_RAISE = 20;  // the bridge at most this far above (or below) where the line would be
+// Every spot on a line where a grand bridge could go: straight across, in gentle country, with room
+// for its corridor (L1, L2: how far it reaches either side; kind: river or highway).
+function grandSpots(l) {
+  const r = l.route;
+  r.spots ??= {};
+  if (r.spots.grand) return r.spots.grand;
+  const S = r.S, L = S[S.length - 1], out = [];
+  const kite = [[l.p, l.sides[0]], [l.sides[0], l.q], [l.q, l.sides[1]], [l.sides[1], l.p]];
+  const inKite = (x, z) => {
+    const s = (p, q) => (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+    const tri = (a, b, c) => { const d1 = s(a, b), d2 = s(b, c), d3 = s(c, a); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
+    return tri(l.p, l.sides[0], l.sides[1]) || tri(l.q, l.sides[0], l.sides[1]);
+  };
+  const bw0 = biomeWeights((l.p.x + l.q.x) / 2, (l.p.z + l.q.z) / 2), snow = snowiness(bw0) > 0.08;
+  const roll = hash(0, 9, 4, hashStr(l.id) ^ l.seed)();
+  for (const kind of snow ? ['highway'] : roll < 0.62 ? ['river', 'highway'] : ['highway']) {
+    const K = GRAND[kind], pad = K.W + K.S, end = K.flat + GRAND_PIECE + 40;
+    for (let c = end; c <= L - end; c += 16) {
+      let [x, z] = along(r, c);
+      const bw = biomeWeights(x, z);
+      if (mountainness(x, z) > 0.15 || (bw.w.swamp ?? 0) > 0.3 || bw.oceanW > 0.1 || naturalHeight(x, z) < WATER_Y + 1) continue;
+      // straight across the bridge
+      const [x0, z0] = along(r, c - K.flat), [x1, z1] = along(r, c + K.flat), cl = Math.hypot(x1 - x0, z1 - z0);
+      let bent = false;
+      for (let d = -K.flat; d <= K.flat && !bent; d += 10) {
+        const [px, pz] = along(r, c + d);
+        if (Math.abs((px - x0) * (z1 - z0) - (pz - z0) * (x1 - x0)) / cl > 3) bent = true; // (straightened: linePts)
+      }
+      if (bent) continue;
+      const ux = x1 - x0, uz = z1 - z0, tl = Math.hypot(ux, uz), t = [ux / tl, uz / tl], a = [-t[1], t[0]];
+      // (the middle of the bridge: on the straight line across it)
+      const off = (x - x0) * a[0] + (z - z0) * a[1];
+      x -= a[0] * off; z -= a[1] * off;
+      // how far the corridor reaches either way (-a: L1, +a: L2) before it would run out of the strip
+      // or into a junction, a summit loop, the mountains or (a highway) the water
+      const ext = [-1, 1].map((sg) => {
+        for (let s = 0; s <= GRAND_MAX; s += 15) {
+          const px = x + a[0] * s * sg, pz = z + a[1] * s * sg;
+          let hit = !inKite(px, pz) || kite.some(([p, q]) => distSeg(px, pz, p, q) < pad + 5) ||
+            [l.p, l.q].some((v) => Math.hypot(px - v.x, pz - v.z) < pad + ARM + 100) ||
+            l.sides.some((M) => M.mountain && M.reserve !== undefined && Math.hypot(px - M.x, pz - M.z) < M.reserve + pad) ||
+            mountainness(px, pz) > 0.5 || (kind === 'highway' && naturalHeight(px, pz) < WATER_Y + 1.5);
+          if (hit) return s - 15 - 20;
+        }
+        return GRAND_MAX;
+      });
+      // ...or into the line itself, where it carries on
+      for (let i = 0; i < S.length; i++) {
+        if (Math.abs(S[i] - c) <= K.flat + 40) continue;
+        const dx = r.pts[i].x - x, dz = r.pts[i].z - z, w = dx * t[0] + dz * t[1], s = dx * a[0] + dz * a[1];
+        if (Math.abs(w) >= pad + 20) continue;
+        const k = s < 0 ? 0 : 1;
+        ext[k] = Math.min(ext[k], Math.abs(s) - pad - 20);
+      }
+      if (ext.some((e) => e < K.min)) continue;
+      // the bridge's deck: high enough, and clear of the land at either end of it
+      let lo = K.deck;
+      for (let d = -K.flat; d <= K.flat; d += 8) {
+        if (Math.abs(d) < K.W) continue;
+        const [px, pz] = along(r, c + d);
+        lo = Math.max(lo, naturalHeight(px, pz) - 1);
+      }
+      out.push({ s: c, x, z, t, kind, L1: ext[0], L2: ext[1], lo, flat: K.flat, chord: [x0, z0, x1, z1] });
+    }
+    if (out.length) break;
+  }
+  return (r.spots.grand = out);
+}
+// A line's points as the game has them: straight across its grand bridge, if it has one (the route
+// is no more than 3 m off straight there: it's moved onto the straight line, easing back onto the
+// route over the next 60 m either side).
+export function linePts(r) {
+  const g = r.grand, pts = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  if (!g) return pts;
+  const [x0, z0, x1, z1] = g.chord, ux = x1 - x0, uz = z1 - z0, L2 = ux * ux + uz * uz;
+  for (let i = 0; i < pts.length; i++) {
+    const d = Math.abs(r.S[i] - g.s);
+    if (d >= g.flat + 60) continue;
+    const p = pts[i], k = ((p.x - x0) * ux + (p.z - z0) * uz) / L2, w = 1 - smooth(g.flat, g.flat + 60, d);
+    p.x = mix(p.x, x0 + ux * k, w); p.z = mix(p.z, z0 + uz * k, w);
+  }
+  return pts;
+}
+// The line's heights through a grand bridge at y: level across it, then ramping down (or up) into the
+// line's grade either side, at no more than GRAND_RAMP, easing into it over the first 60 m. Returns
+// the bands that differ from the line's own corridor, or null if the corridor can't take it.
+function grandBands(r, sp, y) {
+  const S = r.S, bands = [], E = 60;
+  for (let i = 0; i < S.length; i++) {
+    const d = Math.abs(S[i] - sp.s);
+    if (d <= sp.flat) { bands.push([i, [y, y]]); continue; }
+    const x = d - sp.flat, g = Math.min(GRAND_RAMP, r.G[i]), e = x < E ? 0.5 * g * x * x / E : g * (x - E / 2);
+    const [clo, chi] = corridor(r.nat[i], r.pre[i]);
+    if (y - e <= clo && y + e >= chi) continue;
+    const lo = Math.max(clo, y - e), hi = Math.min(Math.max(chi, lo), y + e);
+    if (lo > hi) return null;
+    bands.push([i, [lo, hi]]);
+  }
+  return bands;
+}
+
 // The line's station or depot, if it rolls for one and has room: where it would be best, and its
 // switches (within Ip and Iq) can climb to and from it through the line's corridor. (a0, b0: where the
 // switches would be without one.) It's levelled where the line would be anyway, as near as the land
@@ -977,18 +1098,28 @@ function stopSpots(l, kind) {
 // if the line's heights come out level through it. Returns where its switches are then, or null.
 function pickStop(l, Ip, Iq, a0, b0) {
   const r = l.route;
-  r.station = null; r.depot = null;
+  r.station = null; r.depot = null; r.grand = null;
   const roll = hash(0, 3, 5, hashStr(l.id) ^ l.seed)();
   const kinds = [];
   if (roll < STOPS.depot.chance) kinds.push('depot');
   if (hash(0, 5, 3, hashStr(l.id) ^ l.seed)() < STOPS.station.chance) kinds.push('station');
+  if (hash(0, 4, 9, hashStr(l.id) ^ l.seed)() < GRAND.chance) kinds.push('grand');
   let base = null;
   for (const kind of kinds) {
-    const K = STOPS[kind], spots = stopSpots(l, kind), S = r.S, L = S[S.length - 1];
+    const K = STOPS[kind], spots = kind === 'grand' ? grandSpots(l) : stopSpots(l, kind), S = r.S, L = S[S.length - 1];
     if (!spots.length) continue;
     if (!base) { base = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z })); lineHeights(r, a0, b0, null, base); }
     const tried = [];
-    for (const sp of spots) {
+    if (kind === 'grand') for (const sp of spots) {
+      // (as near where the line would be as it can be, but high enough)
+      const win = [];
+      for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= sp.flat) win.push(base[i].y);
+      const y = Math.max(sp.lo, win.reduce((t, v) => t + v, 0) / win.length), dev = Math.max(...win.map((v) => Math.abs(v - y)));
+      if (dev > GRAND_RAISE) continue;
+      const bands = grandBands(r, sp, y);
+      if (bands) tried.push({ kind, ...sp, y, bands, score: dev + 0.04 * Math.abs(sp.s - L / 2) });
+    }
+    else for (const sp of spots) {
       const win = [];
       for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= K.flat) win.push(base[i].y);
       const y = clampTo(win.reduce((t, v) => t + v, 0) / win.length, [sp.lo, sp.hi]);
