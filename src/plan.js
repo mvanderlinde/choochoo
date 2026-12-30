@@ -284,9 +284,8 @@ export function planArea(seed, x0, z0, x1, z1) {
     for (const arm of arms) {
       arm.x = v.x + Math.sin(arm.a) * arm.len; arm.z = v.z + Math.cos(arm.a) * arm.len;
       if (arm.line) (arm.line.p === v ? (arm.line.armP = arm) : (arm.line.armQ = arm));
-      // (the curves into a summit loop's branch climb on up towards the mountainside)
-      if (arm.loop) arm.y = v.y + loopRise(v.y, arm);
     }
+    for (const arm of arms) if (arm.loop) loopArmY(v, arm, arms);
     return arms;
   };
   T.push(performance.now());
@@ -318,7 +317,17 @@ export function planArea(seed, x0, z0, x1, z1) {
   // line out from the mountain comes back, and the mountain keeps no circle for a loop.
   for (const v of verts.values()) {
     if (!v.summit) continue;
-    const lp = v.arms.find((a) => a.loop), loop = summitLoop(v, lp, v.summit);
+    const lp = v.arms.find((a) => a.loop);
+    // (evening out the junctions' heights may have moved this one away from its loop's switch: it's
+    // raised back up to where the curves can climb to the switch, as far as it may be and its lines
+    // can still make their climbs; and the switch is lowered the rest of the way)
+    const want = lp.y, cap = loopCap(lp, v.arms);
+    if (want - cap > v.y) {
+      const top = Math.min(want - cap, v.y0 + JUNCTION_LIFT, ...v.lines.map((l) => (l.p === v ? l.q : l.p).y + (l.can ?? Infinity)));
+      v.y = Math.max(v.y, top);
+    }
+    if (want >= v.y) lp.y = Math.min(want, v.y + cap); else loopArmY(v, lp);
+    const loop = summitLoop(v, lp, v.summit);
     if (!loop.failed) { v.loopCurve = loop; continue; }
     const M = v.summit;
     M.noLoop = loop.failed; M.reserve = undefined; v.summit = null;
@@ -340,6 +349,27 @@ export function planArea(seed, x0, z0, x1, z1) {
       const o = a.line.p === v ? a.line.q : a.line.p, up = mountainness(o.x, o.z) > 0;
       // (the curves between switches are 250 m or more: room to climb the 25 m a junction may be lifted)
       a.y = Math.max(BED_Y, up ? v.y : v.level + Math.max(-ARM_DY, Math.min(ARM_DY, ground(a.x, a.z) - v.level)));
+    }
+  }
+  // In the mountains too, a switch on a slope below (or above) its junction moves down (or up) towards
+  // its own ground, when that's the way its line is going anyway (so its climb's never any harder):
+  // no switch out on a viaduct over the hillside below a junction on a knoll.
+  for (const v of verts.values()) {
+    if (v.flat) continue;
+    for (const a of v.arms) {
+      if (!a.line) continue;
+      const o = a.line.p === v ? a.line.q : a.line.p, want = Math.max(BED_Y, ground(a.x, a.z)) - v.y;
+      a.y = v.y + (want * (o.y - v.y) > 0 ? Math.sign(want) * Math.min(Math.abs(want), JUNCTION_LIFT, Math.abs(o.y - v.y)) : 0);
+      if (a.y !== v.y) a.moved = v.y;
+    }
+    // (and no two switches further apart in height than the curve between them can climb: the one
+    // moved further gives way, back towards the junction's height, where they all fit)
+    for (let round = 0; round < 8; round++) for (const A of v.arms) for (const B of v.arms) {
+      if (A === B || A.moved === undefined) continue;
+      const lim = 0.8 * MAX_GRADE * Math.hypot(A.x - B.x, A.z - B.z), ya = A.y, yb = B.y ?? v.y;
+      if (Math.abs(ya - yb) <= lim || (B.moved !== undefined && Math.abs(yb - v.y) > Math.abs(ya - v.y))) continue;
+      const t = yb + Math.sign(ya - yb) * lim;
+      A.y = (t - v.y) * (ya - v.y) > 0 && Math.abs(t - v.y) < Math.abs(ya - v.y) ? t : v.y;
     }
   }
   T.push(performance.now());
@@ -370,6 +400,10 @@ export const ground = (x, z) => Math.max(naturalHeight(x, z), WATER_Y + 2);
 function loopRise(y, arm) {
   return Math.min(Math.max(0, ground(arm.x, arm.z) - 5 - y), 0.15 * arm.len);
 }
+// The height of a summit loop's switch: the curves into it climb on up towards the mountainside, no
+// more than they can, as short as the shortest of them may be.
+function loopArmY(v, arm, arms = v.arms) { arm.y = v.y + Math.min(loopRise(v.y, arm), loopCap(arm, arms)); }
+const loopCap = (arm, arms) => 0.85 * MAX_GRADE * Math.min(arm.len, ...arms.filter((b) => b !== arm).map((b) => Math.hypot(b.x - arm.x, b.z - arm.z)));
 // the average height of the ground round a junction (its level)
 // the lowest and highest ground anywhere the junction's curves might run
 function groundRange(v) {
@@ -539,7 +573,7 @@ export function junctionCurves(v, live = () => true) {
       pts.push({ x: s * s * s * p0.x + 3 * s * s * t * p1.x + 3 * s * t * t * p2.x + t * t * t * p3.x,
         z: s * s * s * p0.z + 3 * s * s * t * p1.z + 3 * s * t * t * p2.z + t * t * t * p3.z, y: mix(A.y ?? v.y, B.y ?? v.y, t) });
     }
-    if (v.flat) fitHeights(pts, A.y ?? v.y, B.y ?? v.y, LOW_GRADE * 0.9);
+    fitHeights(pts, A.y ?? v.y, B.y ?? v.y, (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9);
     out.push({ from: A, to: B, pts, radius: R, v });
   }
   return out;
@@ -565,7 +599,7 @@ function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
   run(1 / LOOP_RS, al); run(-1 / LOOP_R, Math.PI + 2 * al); run(1 / LOOP_RS, al);
   pts[pts.length - 1] = { x: A.x, z: A.z, y: v.y };
   if (climb) fitHeights(pts, v.y, v.y);
-  else if (v.flat) fitHeights(pts, A.y ?? v.y, A.y ?? v.y, LOW_GRADE * 0.9);
+  else fitHeights(pts, A.y ?? v.y, A.y ?? v.y, (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9);
   return { from: A, to: A, pts, radius: LOOP_R, v, loop: true, summit: climb, reach: c + LOOP_R };
 }
 
@@ -682,6 +716,7 @@ function profile(pts, S, band) {
     for (let i = a + 1; i <= next; i++) y[i] = ya + (ny - ya) * (S[i] - S[a]) / Math.max(1e-6, S[next] - S[a]);
     a = next; ya = ny;
   }
+  const taut = y.slice();
   // (round off the bends, over 30 m or so, keeping in the corridor; by distance along, as the points
   // can be any way apart)
   const at = (z, s) => {
@@ -694,6 +729,12 @@ function profile(pts, S, band) {
     const z = y.slice();
     for (let i = 1; i < n - 1; i++) y[i] = Math.min(band[i][1], Math.max(band[i][0], (at(z, S[i] - 6) + 2 * z[i] + at(z, S[i] + 6)) / 4));
   }
+  // (and the rounding mustn't make it any steeper than the straight grades were, where the corridor's
+  // edge pushed it back in)
+  let gmax = 0;
+  for (let i = 1; i < n; i++) if (S[i] - S[i - 1] > 1e-6) gmax = Math.max(gmax, Math.abs(taut[i] - taut[i - 1]) / (S[i] - S[i - 1]));
+  for (let i = 1; i < n; i++) { const d = (S[i] - S[i - 1]) * gmax; y[i] = Math.min(Math.max(y[i], y[i - 1] - d), y[i - 1] + d); }
+  for (let i = n - 2; i >= 0; i--) { const d = (S[i + 1] - S[i]) * gmax; y[i] = Math.min(Math.max(y[i], y[i + 1] - d), y[i + 1] + d); }
   for (let i = 0; i < n; i++) pts[i].y = y[i];
 }
 
@@ -702,6 +743,20 @@ function profile(pts, S, band) {
 // the other's, staying inside its strip. It costs length, plus steep climbs (so it winds round to
 // ease them), plus water (bridges).
 export function routeLine(l, opts = {}) {
+  const r = routeOnce(l, opts);
+  if (r.ok || r.tooSteep || opts.why) return r;
+  // (a mountain junction's switch moved to its own ground may have left its line no way out, down in a
+  // gully, say: then it's back at the junction's height, as it can always be)
+  const moved = [l.armP, l.armQ].filter((a) => a.moved !== undefined);
+  if (!moved.length) return r;
+  const was = moved.map((a) => a.y);
+  for (const a of moved) a.y = a.moved;
+  const r2 = routeOnce(l, opts);
+  if (r2.ok) return r2;
+  moved.forEach((a, i) => { a.y = was[i]; });
+  return r;
+}
+function routeOnce(l, opts = {}) {
   // (a line with a long climb from a gentle junction: see the tries below)
   const lift = opts.why ? [] : [[l.p, l.armP, l.q], [l.q, l.armQ, l.p]].filter(([v, a, o]) => v.gentle && a.y !== undefined && Math.abs(o.y - v.y) > (l.can ?? Infinity));
   // (...which most likely needs its switch lifted: so not too long looking for a way without)

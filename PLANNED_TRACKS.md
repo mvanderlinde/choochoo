@@ -34,6 +34,13 @@ grown out from the train piece by piece (`src/tracks.js`). Planned lines can't c
   them up on a bridge), and moves to flatter ground near by if its spot is rough. Each of its switches
   is at its own ground (within 10 m of that level) and the curves between them follow the land. If one
   of its lines climbs into the mountains, that line's switch alone is lifted (up to 25 m) for the climb.
+- In the mountains a junction's switch also moves towards its own ground (up to 25 m), when that's the
+  way its line is going anyway: no switch out on a viaduct over the hillside below a junction on a
+  knoll. The curves between switches follow the land, and no two switches are further apart in height
+  than the curve between them can climb. If a line can't be routed from where its switch moved to,
+  the switch goes back to its junction's height.
+- The curves into a summit loop's switch climb at most 17%: the junction is raised towards the
+  switch as far as its lines can still make their climbs, and the switch is lowered the rest of the way.
 - The track's heights are worked out like a real railway's: long straight grades, not up and down
   with every rise and dip. Once a line's way over the land is found, its heights take the straightest
   way through a corridor from a 9 m cutting to a 5 m embankment (the game digs the cuttings and banks
@@ -53,7 +60,9 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each.
 - **A few mountains get no summit loop** (2 of 28). One has its twin's peaks in the way on one side (a
   loop round both would need ~1.2 km of clear room; there's ~0.7 km). One has a ring junction only
   628 m from its summit, leaving too narrow a band on the shoulder. Each would be 45%+ tunnel.
-- **Summit loops are 0-22% tunnel** (most under 15%).
+- **Summit loops are 0-26% tunnel** (most under 20%). Some went up by 5-18 points (seeds 3 and 4)
+  when the curves into them were kept to the grade limit: they used to climb at up to 25% (44% with
+  some newer worlds), and now the loop starts lower, so its way up runs into the mountainside.
 - **Mountain lines tunnel more than gentle country**: 5-7% of all track is in tunnel, nearly all of it
   in the mountains (gentle country is under 1%).
 - **A few lines are left out where the mountainside is too steep** (0-1 per area): their junctions are
@@ -64,9 +73,6 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each.
 - **Bridges over dry land in gentle country: 47 km in those 20 worlds (3.7% of the track)**, nearly all
   level or a steady slope: across valleys, and ramps up off junctions on the edge of the mountains.
   One small hump (6 m, seed 6). (Before: 176 km, with 240 humps.)
-- **Lines off junctions lifted for a mountain climb** start on a long ramp, often on a viaduct (e.g.
-  seed 1, `0,0|1,0`: down from a switch 33 m above its ground).
-- **Some junction curves in the mountains are steeper than the 18% limit** (up to 26%, seed 3).
 - **Planning is about 1.3x slower** than before these fixes (the game starts about a second later).
 - **A few mountain lines can't be routed at all** and are left out (seed 5 `1,-1|1,0`, seed 10
   `2,1|3,2`, found outside the four test seeds; they failed before these fixes too).
