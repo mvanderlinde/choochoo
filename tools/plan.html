@@ -46,7 +46,7 @@
 </div>
 <script type="module">
 import { setClimateSeed, naturalHeight, trackBaseHeight, biomeWeights, WATER_Y } from '../src/heights.js';
-import { planArea, routeLine, junctionCurves, MAX_GRADE, ARM, atSea, seaAt, isolated, settle, mountainness } from '../src/plan.js';
+import { planArea, routeLine, junctionCurves, MAX_GRADE, ARM, atSea, seaAt, isolated, settle, mountainness, settleHeights } from '../src/plan.js';
 
 const q = new URLSearchParams(location.search);
 const seed = Number(q.get('seed') ?? 7), km = Number(q.get('km') ?? 10), cx = Number(q.get('x') ?? 0), cz = Number(q.get('z') ?? 0);
@@ -113,6 +113,7 @@ for (const l of plan.lines) if (l.route && isolated(l, (a) => a.line?.route)) { 
 for (const l of plan.lines) if (l.cutOff) l.route = null;
 // (and ones leading only to turning loops that would run into each other)
 for (const l of settle(plan.lines, plan.verts, (a) => a.line?.route && !a.line.left)) { l.cutOff = true; l.route = null; cutOff++; }
+settleHeights(plan.lines);
 for (const l of plan.lines) {
   const r = l.r;
   if (l.cutOff) continue;

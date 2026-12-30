@@ -285,7 +285,9 @@ export function planArea(seed, x0, z0, x1, z1) {
       arm.x = v.x + Math.sin(arm.a) * arm.len; arm.z = v.z + Math.cos(arm.a) * arm.len;
       if (arm.line) (arm.line.p === v ? (arm.line.armP = arm) : (arm.line.armQ = arm));
     }
-    for (const arm of arms) if (arm.loop) loopArmY(v, arm, arms);
+    // (the curves into a summit loop's branch climb on up towards the mountainside; its junction's other
+    // switches come up towards it to meet them, see switchRange)
+    for (const arm of arms) if (arm.loop) arm.y = v.y + loopRise(v.y, arm);
     return arms;
   };
   T.push(performance.now());
@@ -317,17 +319,7 @@ export function planArea(seed, x0, z0, x1, z1) {
   // line out from the mountain comes back, and the mountain keeps no circle for a loop.
   for (const v of verts.values()) {
     if (!v.summit) continue;
-    const lp = v.arms.find((a) => a.loop);
-    // (evening out the junctions' heights may have moved this one away from its loop's switch: it's
-    // raised back up to where the curves can climb to the switch, as far as it may be and its lines
-    // can still make their climbs; and the switch is lowered the rest of the way)
-    const want = lp.y, cap = loopCap(lp, v.arms);
-    if (want - cap > v.y) {
-      const top = Math.min(want - cap, v.y0 + JUNCTION_LIFT, ...v.lines.map((l) => (l.p === v ? l.q : l.p).y + (l.can ?? Infinity)));
-      v.y = Math.max(v.y, top);
-    }
-    if (want >= v.y) lp.y = Math.min(want, v.y + cap); else loopArmY(v, lp);
-    const loop = summitLoop(v, lp, v.summit);
+    const lp = v.arms.find((a) => a.loop), loop = summitLoop(v, lp, v.summit);
     if (!loop.failed) { v.loopCurve = loop; continue; }
     const M = v.summit;
     M.noLoop = loop.failed; M.reserve = undefined; v.summit = null;
@@ -400,10 +392,6 @@ export const ground = (x, z) => Math.max(naturalHeight(x, z), WATER_Y + 2);
 function loopRise(y, arm) {
   return Math.min(Math.max(0, ground(arm.x, arm.z) - 5 - y), 0.15 * arm.len);
 }
-// The height of a summit loop's switch: the curves into it climb on up towards the mountainside, no
-// more than they can, as short as the shortest of them may be.
-function loopArmY(v, arm, arms = v.arms) { arm.y = v.y + Math.min(loopRise(v.y, arm), loopCap(arm, arms)); }
-const loopCap = (arm, arms) => 0.85 * MAX_GRADE * Math.min(arm.len, ...arms.filter((b) => b !== arm).map((b) => Math.hypot(b.x - arm.x, b.z - arm.z)));
 // the average height of the ground round a junction (its level)
 // the lowest and highest ground anywhere the junction's curves might run
 function groundRange(v) {
@@ -550,6 +538,8 @@ export function settle(lines, verts, live) {
 // (only arms whose line was routed: live(arm))
 // A junction with just one line left (the others would have gone out to sea) is a turning loop: the
 // line splits, runs round a big teardrop and comes back on itself, so the train can always go on.
+// (a switch's height: settled, once its line's routed; or what it was planned as before that)
+const yOf = (a, v) => a.fy ?? a.y ?? v.y;
 export function junctionCurves(v, live = () => true) {
   const out = [];
   // the summit loop, round the mountain (if there's no way to fit one, the junction is just a bend)
@@ -562,21 +552,31 @@ export function junctionCurves(v, live = () => true) {
   // (each curve is one piece of track, used both ways: from A to B is the same rails as from B to A)
   for (const [ia, A] of arms.entries()) for (const [ib, B] of arms.entries()) {
     if (ib <= ia) continue;
-    const ua = { x: Math.sin(A.a), z: Math.cos(A.a) }, ub = { x: Math.sin(B.a), z: Math.cos(B.a) };
-    const theta = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.z * ub.z))); // angle between the arms
-    const R = Math.min(A.len, B.len) * Math.tan(theta / 2), turn = Math.PI - theta, k = (4 / 3) * Math.tan(turn / 4) * R;
-    const p0 = { x: A.x, z: A.z }, p1 = { x: A.x - ua.x * k, z: A.z - ua.z * k };
-    const p3 = { x: B.x, z: B.z }, p2 = { x: B.x - ub.x * k, z: B.z - ub.z * k };
-    const pts = [];
-    for (let i = 0; i <= 24; i++) {
-      const t = i / 24, s = 1 - t;
-      pts.push({ x: s * s * s * p0.x + 3 * s * s * t * p1.x + 3 * s * t * t * p2.x + t * t * t * p3.x,
-        z: s * s * s * p0.z + 3 * s * s * t * p1.z + 3 * s * t * t * p2.z + t * t * t * p3.z, y: mix(A.y ?? v.y, B.y ?? v.y, t) });
-    }
-    fitHeights(pts, A.y ?? v.y, B.y ?? v.y, (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9);
+    const { pts, R } = curveBetween(A, B);
+    pts.forEach((p, i) => { p.y = mix(yOf(A, v), yOf(B, v), i / (pts.length - 1)); });
+    const G = (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9;
+    fitHeights(pts, yOf(A, v), yOf(B, v), G);
+    joinUp(pts, A, B, G);
     out.push({ from: A, to: B, pts, radius: R, v });
   }
   return out;
+}
+// The curve from switch A to switch B through their junction (its points, and its radius).
+function curveBetween(A, B) {
+  const ua = { x: Math.sin(A.a), z: Math.cos(A.a) }, ub = { x: Math.sin(B.a), z: Math.cos(B.a) };
+  const theta = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.z * ub.z))); // angle between the arms
+  const R = Math.min(A.len, B.len) * Math.tan(theta / 2), turn = Math.PI - theta, k = (4 / 3) * Math.tan(turn / 4) * R;
+  const p0 = { x: A.x, z: A.z }, p1 = { x: A.x - ua.x * k, z: A.z - ua.z * k };
+  const p3 = { x: B.x, z: B.z }, p2 = { x: B.x - ub.x * k, z: B.z - ub.z * k };
+  // (points every 5 m or so, as on the lines: the game draws a smooth curve through them, and further
+  // apart that would overshoot where the grade changes)
+  const pts = [], N = Math.max(24, Math.ceil((Math.hypot(B.x - A.x, B.z - A.z) * 1.3) / 5));
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, s = 1 - t;
+    pts.push({ x: s * s * s * p0.x + 3 * s * s * t * p1.x + 3 * s * t * t * p2.x + t * t * t * p3.x,
+      z: s * s * s * p0.z + 3 * s * s * t * p1.z + 3 * s * t * t * p2.z + t * t * t * p3.z });
+  }
+  return { pts, R };
 }
 
 const LOOP_R = 90, LOOP_RS = 150; // the turning loop's radius, and its legs' (where they split apart)
@@ -599,7 +599,7 @@ function balloon(v, A, LOOP_R_ = LOOP_R, LOOP_RS_ = LOOP_RS, climb = false) {
   run(1 / LOOP_RS, al); run(-1 / LOOP_R, Math.PI + 2 * al); run(1 / LOOP_RS, al);
   pts[pts.length - 1] = { x: A.x, z: A.z, y: v.y };
   if (climb) fitHeights(pts, v.y, v.y);
-  else fitHeights(pts, A.y ?? v.y, A.y ?? v.y, (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9);
+  else { const G = (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9; fitHeights(pts, yOf(A, v), yOf(A, v), G); joinUp(pts, A, A, G); }
   return { from: A, to: A, pts, radius: LOOP_R, v, loop: true, summit: climb, reach: c + LOOP_R };
 }
 
@@ -696,8 +696,12 @@ function corridor(n, y) {
 // Heights for points (at distances S along them) within their bands: the taut string through the
 // corridor, i.e. the shortest way, made of straight grades that only change where the land makes them,
 // with the changes then rounded off (vertical curves). Never steeper than the steepest way through.
-function profile(pts, S, band) {
-  const n = pts.length, y = new Array(n);
+function profile(pts, S, band, iron = false) {
+  const y = taut(S, band, iron);
+  for (let i = 0; i < pts.length; i++) pts[i].y = y[i];
+}
+function taut(S, band, iron = false) {
+  const n = S.length, y = new Array(n);
   let a = 0, ya = band[0][0];
   y[0] = ya;
   while (a < n - 1) {
@@ -729,13 +733,136 @@ function profile(pts, S, band) {
     const z = y.slice();
     for (let i = 1; i < n - 1; i++) y[i] = Math.min(band[i][1], Math.max(band[i][0], (at(z, S[i] - 6) + 2 * z[i] + at(z, S[i] + 6)) / 4));
   }
+  // (then for the final heights a little more, not kept in: where the corridor's edge is rough, keeping
+  // to it would make the track saw up and down)
+  if (iron) for (let pass = 0; pass < 6; pass++) {
+    const z = y.slice();
+    for (let i = 1; i < n - 1; i++) if (band[i][0] !== band[i][1]) y[i] = (at(z, S[i] - 4) + 2 * z[i] + at(z, S[i] + 4)) / 4;
+  }
   // (and the rounding mustn't make it any steeper than the straight grades were, where the corridor's
   // edge pushed it back in)
   let gmax = 0;
   for (let i = 1; i < n; i++) if (S[i] - S[i - 1] > 1e-6) gmax = Math.max(gmax, Math.abs(taut[i] - taut[i - 1]) / (S[i] - S[i - 1]));
   for (let i = 1; i < n; i++) { const d = (S[i] - S[i - 1]) * gmax; y[i] = Math.min(Math.max(y[i], y[i - 1] - d), y[i - 1] + d); }
   for (let i = n - 2; i >= 0; i--) { const d = (S[i + 1] - S[i]) * gmax; y[i] = Math.min(Math.max(y[i], y[i + 1] - d), y[i + 1] + d); }
-  for (let i = 0; i < n; i++) pts[i].y = y[i];
+  // (and points that had to be just where they were, are)
+  for (let i = 0; i < n; i++) if (band[i][0] === band[i][1]) y[i] = band[i][0];
+  return y;
+}
+
+// ---------- the final heights, all joined up ----------
+// Once the lines are routed, the heights of everything are settled together, so the ride carries on
+// smoothly from a line through a junction's curve onto the next line:
+// 1. each line's own heights: the straightest way through its corridor, its ends free to be wherever
+//    suits it best;
+// 2. each switch's height: where its line would like it, but near enough the junction's height that
+//    the curves between its switches can climb between them (each within half of what the shortest
+//    curve from it can climb of a middle height; only the junction and the line come into it, so every
+//    square's plan has the same);
+// 3. each line's heights again, from those switches;
+// 4. the curves through each junction, carrying on the lines' grades through the switches (see
+//    junctionCurves).
+export function settleHeights(lines) {
+  for (const l of lines) if (l.route && !l.route.free) l.route.free = freeEnds(l.route);
+  for (const l of lines) if (l.route) {
+    // (each end where the line would like it, as near as its junction lets it be; but never further
+    // apart than the line can climb between them: then they come closer, within what their junctions
+    // let them be if they can, or else a curve at one of them will have to be a little steeper)
+    const Ip = switchRange(l.p, l.armP), Iq = switchRange(l.q, l.armQ), C = 0.98 * climb(l.route);
+    let a = clampTo(l.route.free[0], Ip), b = clampTo(l.route.free[1], Iq);
+    if (a - b > C) { a = Math.max(Ip[0], b + C); if (a - b > C) b = Math.min(Iq[1], a - C); if (a - b > C) { const m = (a + b) / 2; a = m + C / 2; b = m - C / 2; } }
+    if (b - a > C) { b = Math.max(Iq[0], a + C); if (b - a > C) a = Math.min(Ip[1], b - C); if (b - a > C) { const m = (a + b) / 2; b = m + C / 2; a = m - C / 2; } }
+    l.armP.fy = a; l.armQ.fy = b;
+  }
+  for (const l of lines) if (l.route) lineHeights(l.route, l.armP.fy, l.armQ.fy);
+}
+const clampTo = (y, [lo, hi]) => Math.min(hi, Math.max(lo, y));
+// (the most a line can climb from end to end, along its route)
+function climb(r) {
+  let c = 0;
+  for (let i = 1; i < r.S.length; i++) c += (r.S[i] - r.S[i - 1]) * Math.max(r.G[i], r.G[i - 1]);
+  return c;
+}
+const curveGrade = (v) => 0.85 * (v.flat ? LOW_GRADE : MAX_GRADE);
+// Where switch a may be: [lowest, highest].
+function switchRange(v, a) {
+  const others = v.arms.filter((b) => b !== a);
+  if (!others.length) return [BED_Y, Infinity];
+  const G = curveGrade(v), reach = (b) => 0.5 * G * Math.min(...v.arms.filter((c) => c !== b).map((c) => Math.hypot(c.x - b.x, c.z - b.z)));
+  // (the middle: the junction's height, or in gentle country the height that suits its ground (it may
+  // have been raised to help a line climb, but the lines are routed now); or as near that as a summit
+  // loop's switch lets it be)
+  const lp = v.arms.find((b) => b.loop), y = v.flat ? v.level : v.y;
+  let mid = lp ? Math.min(lp.y + reach(lp), Math.max(lp.y - reach(lp), y)) : y;
+  // (and high enough for every curve to get over the land between its switches, not under it)
+  if (!lp) mid = Math.max(mid, ...v.arms.map((b) => lowest(v, b) - reach(b)));
+  const D = reach(a), lo = Math.max(BED_Y, lowest(v, a), mid - D);
+  return [lo, Math.max(lo, mid + D)];
+}
+// The lowest switch a may be, for the curves from it to climb over the land on the way (counting on no
+// help from the other end): no deeper than a cutting. (In gentle country: in the mountains a curve may
+// tunnel through the mountainside.)
+function lowest(v, a) {
+  if (!v.flat) return -Infinity;
+  if (a.lowest !== undefined) return a.lowest;
+  const G = (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9;
+  let lo = -Infinity;
+  for (const b of v.arms) {
+    if (b === a || a.loop || b.loop) continue;
+    const { pts } = curveBetween(a, b);
+    let s = 0;
+    for (let i = 1; i < pts.length; i++) { s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); lo = Math.max(lo, naturalHeight(pts[i].x, pts[i].z) - CUT - G * s); }
+  }
+  return (a.lowest = lo);
+}
+const bandsOf = (r) => r.pre.map((y, i) => corridor(r.nat[i], y));
+// A line's heights with its ends free: as if it carried on, mirrored, past each end.
+function freeEnds(r) {
+  const n = r.S.length, L = r.S[n - 1], band = bandsOf(r), S = [], B = [];
+  for (let i = n - 1; i >= 1; i--) { S.push(-r.S[i]); B.push(band[i]); }
+  for (let i = 0; i < n; i++) { S.push(r.S[i]); B.push(band[i]); }
+  for (let i = n - 2; i >= 0; i--) { S.push(2 * L - r.S[i]); B.push(band[i]); }
+  const mid = (b) => { const m = (b[0] + b[1]) / 2; return [m, m]; };
+  B[0] = mid(B[0]); B[B.length - 1] = mid(B[B.length - 1]);
+  const y = taut(S, B);
+  return [y[n - 1], y[2 * n - 2]];
+}
+// A line's heights between its switches' (no steeper anywhere than it may be there).
+function lineHeights(r, y0, y1) {
+  const pts = r.pts, last = pts.length - 1, S = r.S, Gp = r.G, band = bandsOf(r);
+  band[0] = [y0, y0]; band[last] = [y1, y1];
+  profile(pts, S, band, true);
+  pts[0].y = y0; pts[last].y = y1;
+  for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * Math.max(Gp[i], Gp[i - 1]); pts[i].y = Math.min(Math.max(pts[i].y, pts[i - 1].y - d), pts[i - 1].y + d); }
+  pts[last].y = y1;
+  for (let i = last - 1; i >= 0; i--) { const d = (S[i + 1] - S[i]) * Math.max(Gp[i], Gp[i + 1]); pts[i].y = Math.min(Math.max(pts[i].y, pts[i + 1].y - d), pts[i + 1].y + d); }
+}
+// The line from switch a, as it leaves the junction (up to 80 m of it, after the switch).
+function leaving(a) {
+  const r = a.line?.route;
+  if (!r || a.fy === undefined) return [];
+  const pts = a.line.armP === a ? r.pts : [...r.pts].reverse(), out = [];
+  let d = 0;
+  for (let i = 1; i < pts.length && d < 80; i++) { d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); out.push(pts[i]); }
+  return out;
+}
+// A curve's heights (pts from switch A to switch B), carrying on from the line coming in at A and on
+// into the line going out at B: the straightest way through its corridor, between those.
+function joinUp(pts, A, B, G) {
+  const before = leaving(A).reverse(), after = leaving(B);
+  if (!before.length && !after.length) return;
+  const all = [...before, ...pts, ...after];
+  let s = 0;
+  const S = all.map((p, i) => (s += i ? Math.hypot(p.x - all[i - 1].x, p.z - all[i - 1].z) : 0));
+  const band = all.map((p, i) => (i < before.length || i >= before.length + pts.length ? [p.y, p.y] : corridor(naturalHeight(p.x, p.z), p.y)));
+  band[before.length] = [pts[0].y, pts[0].y]; band[before.length + pts.length - 1] = [pts[pts.length - 1].y, pts[pts.length - 1].y];
+  const y = taut(S, band, true);
+  for (let i = 0; i < pts.length; i++) pts[i].y = y[before.length + i];
+  // (no steeper than a curve may be, between its switches: unless they're further apart than that)
+  const last = pts.length - 1, Sc = S.slice(before.length, before.length + pts.length);
+  G = Math.max(G, 1.01 * Math.abs(pts[last].y - pts[0].y) / Math.max(1, Sc[last] - Sc[0]));
+  for (let i = 1; i < last; i++) { const d = (Sc[i] - Sc[i - 1]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i - 1].y - d), pts[i - 1].y + d); }
+  for (let i = last - 1; i > 0; i--) { const d = (Sc[i + 1] - Sc[i]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i + 1].y - d), pts[i + 1].y + d); }
 }
 
 // ---------- routing a line over the land ----------
@@ -961,7 +1088,9 @@ function searchLine(l, opts = {}) {
   for (let i = 1; i <= last; i++) { const d = (S[i] - S[i - 1]) * Math.max(Gp[i], Gp[i - 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i - 1].y - d), smoothPts[i - 1].y + d); }
   smoothPts[last].y = Q.y;
   for (let i = last - 1; i >= 0; i--) { const d = (S[i + 1] - S[i]) * Math.max(Gp[i], Gp[i + 1]); smoothPts[i].y = Math.min(Math.max(smoothPts[i].y, smoothPts[i + 1].y - d), smoothPts[i + 1].y + d); }
-  return { ok: true, pts: smoothPts, length: L, expanded, feasible: Math.abs(Q.y - P.y) <= MAX_GRADE * L };
+  // (and what the final heights need, once the junctions' switches are settled: see settleHeights)
+  const nat = smoothPts.map((p) => height(p.x, p.z).n);
+  return { ok: true, pts: smoothPts, length: L, expanded, feasible: Math.abs(Q.y - P.y) <= MAX_GRADE * L, S, pre, nat, G: Gp };
 }
 
 // A cubic curve from a (heading ha) to b (heading hb), if it's no tighter than curvature kMax and ok()
