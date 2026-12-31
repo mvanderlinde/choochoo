@@ -22,6 +22,7 @@ const DROP = 0.08;             // chance a line is left out (at most one at each
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
 export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
+const LEVEL_RUN = 50;        // (how far from its switch a curve keeps level with the one it parts from: till they're PART_FROM apart)
 const JUNCTION_LIFT = 25;    // (a junction is at most this far above or below its own ground; in gentle
                              // country it keeps much closer: see setY)
 const BED_Y = WATER_Y + 2;   // the track bed never goes lower than this (a cutting below it would flood)
@@ -550,14 +551,32 @@ export function junctionCurves(v, live = () => true) {
   const arms = v.arms.filter((a) => (a.loop ? true : live(a) && !isolated(a.line, live)));
   if (arms.length === 1) return [...out, balloon(v, arms[0])];
   // (each curve is one piece of track, used both ways: from A to B is the same rails as from B to A)
+  const curves = [];
   for (const [ia, A] of arms.entries()) for (const [ib, B] of arms.entries()) {
     if (ib <= ia) continue;
     const { pts, R } = curveBetween(A, B);
+    curves.push({ from: A, to: B, pts, radius: R, v });
+  }
+  // (how far each point of a curve is from the other curves from the same switch, at either end: where
+  // two curves part, they keep to the same heights till they're apart, see joinUp)
+  const seg = (q, a, b) => {
+    const abx = b.x - a.x, abz = b.z - a.z, L = abx * abx + abz * abz;
+    const t = L ? Math.max(0, Math.min(1, ((q.x - a.x) * abx + (q.z - a.z) * abz) / L)) : 0;
+    return Math.hypot(q.x - a.x - abx * t, q.z - a.z - abz * t);
+  };
+  const apart = (c, arm) => c.pts.map((q) => {
+    let m = Infinity;
+    for (const o of curves) if (o !== c && (o.from === arm || o.to === arm)) for (let j = 1; j < o.pts.length; j++) m = Math.min(m, seg(q, o.pts[j - 1], o.pts[j]));
+    if (summit && (summit.from === arm || summit.to === arm)) for (let j = 1; j < summit.pts.length; j++) m = Math.min(m, seg(q, summit.pts[j - 1], summit.pts[j]));
+    return m;
+  });
+  for (const c of curves) {
+    const { from: A, to: B, pts } = c, sepA = apart(c, A), sepB = apart(c, B);
     pts.forEach((p, i) => { p.y = mix(yOf(A, v), yOf(B, v), i / (pts.length - 1)); });
     const G = (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9;
     fitHeights(pts, yOf(A, v), yOf(B, v), G);
-    joinUp(pts, A, B, G);
-    out.push({ from: A, to: B, pts, radius: R, v });
+    joinUp(pts, A, B, G, sepA, sepB);
+    out.push(c);
   }
   return out;
 }
@@ -805,6 +824,36 @@ export function settleHeights(lines) {
     // (and a station or a depot, if there's a spot for one: which may move them)
     const st = pickStop(l, Ip, Iq, a, b);
     l.armP.fy = st ? st.a : a; l.armQ.fy = st ? st.b : b;
+  }
+  // (and in the mountains, no two switches of a junction further apart in height than the curve
+  // between them can climb, leaving it its first and last LEVEL_RUN level with the curves it parts from
+  // (see joinUp): the two come closer, each as far as its line can still climb to it)
+  const ends = new Map();
+  for (const l of lines) if (l.route) { const C = 0.98 * climb(l.route), st = !!l.route.stop; ends.set(l.armP, [l.armQ, C, st]); ends.set(l.armQ, [l.armP, C, st]); }
+  const verts = new Set(lines.flatMap((l) => (l.route ? [l.p, l.q] : [])));
+  for (const v of verts) {
+    if (v.flat) continue;
+    const arms = v.arms.filter((a) => ends.has(a) || (a.loop && a.y !== undefined)); // (a summit loop's switch stays put)
+    for (let round = 0; round < 4; round++) for (let i = 0; i < arms.length; i++) for (let j = i + 1; j < arms.length; j++) {
+      const A = arms[i], B = arms[j], lim = curveGrade(v) * Math.max(0, Math.hypot(A.x - B.x, A.z - B.z) - 2 * LEVEL_RUN);
+      const yA = A.fy ?? A.y, yB = B.fy ?? B.y, ex = Math.abs(yA - yB) - lim;
+      if (ex <= 0.01) continue;
+      const [hi, lo] = yA > yB ? [A, B] : [B, A];
+      let dHi = -ex / 2, dLo = ex / 2;
+      dHi = movable(hi, dHi); dLo = movable(lo, Math.min(ex - Math.abs(dHi), ex));
+      if (Math.abs(dHi) + Math.abs(dLo) < ex) dHi = movable(hi, -(ex - Math.abs(dLo)));
+      if (dHi) hi.fy += dHi; if (dLo) lo.fy += dLo;
+    }
+  }
+  function movable(a, dy) {
+    // as far as dy as a's line can still climb between its ends (not at all if it has a station or a
+    // depot: that was fitted to its ends)
+    if (!ends.has(a)) return 0;
+    const [o, C, st] = ends.get(a), y = a.fy + dy;
+    if (st) return 0;
+    if (Math.abs(y - o.fy) <= C) return dy;
+    const lim = o.fy + Math.sign(y - o.fy) * C;
+    return (lim - a.fy) * dy > 0 ? lim - a.fy : 0;
   }
   for (const l of lines) if (l.route) lineHeights(l.route, l.armP.fy, l.armQ.fy);
 }
@@ -1256,7 +1305,13 @@ function leaving(a) {
 }
 // A curve's heights (pts from switch A to switch B), carrying on from the line coming in at A and on
 // into the line going out at B: the straightest way through its corridor, between those.
-function joinUp(pts, A, B, G) {
+// (sepA, sepB: how far each point is from the other curves from switch A, and from B. Near a switch,
+// where two curves part, each keeps to the line's grade carried on through the switch, exactly, till
+// it's PART_FROM from the others (their beds side by side, so neither is under the other), then within a
+// quarter of how much further apart they are: so the ground between them is a gentle bank, never a cliff
+// with one up on a ledge above the other.)
+const PART = 0.25, PART_FROM = 10, PART_TILL = 30, PART_CUT = 30, PART_FILL = 12;
+function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   const before = leaving(A).reverse(), after = leaving(B);
   if (!before.length && !after.length) return;
   const all = [...before, ...pts, ...after];
@@ -1264,13 +1319,41 @@ function joinUp(pts, A, B, G) {
   const S = all.map((p, i) => (s += i ? Math.hypot(p.x - all[i - 1].x, p.z - all[i - 1].z) : 0));
   const band = all.map((p, i) => (i < before.length || i >= before.length + pts.length ? [p.y, p.y] : corridor(naturalHeight(p.x, p.z), p.y)));
   band[before.length] = [pts[0].y, pts[0].y]; band[before.length + pts.length - 1] = [pts[pts.length - 1].y, pts[pts.length - 1].y];
-  const y = taut(S, band, true);
-  for (let i = 0; i < pts.length; i++) pts[i].y = y[before.length + i];
-  // (no steeper than a curve may be, between its switches: unless they're further apart than that)
-  const last = pts.length - 1, Sc = S.slice(before.length, before.length + pts.length);
-  G = Math.max(G, 1.01 * Math.abs(pts[last].y - pts[0].y) / Math.max(1, Sc[last] - Sc[0]));
-  for (let i = 1; i < last; i++) { const d = (Sc[i] - Sc[i - 1]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i - 1].y - d), pts[i - 1].y + d); }
-  for (let i = last - 1; i > 0; i--) { const d = (Sc[i + 1] - Sc[i]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i + 1].y - d), pts[i + 1].y + d); }
+  // (the grade the line comes in at, at each switch: carried on through it, along the curve)
+  const grade = (line, y0) => { const k = line.findIndex((q, i) => i && Math.hypot(q.x - line[0].x, q.z - line[0].z) > 20); return k > 0 ? (y0 - line[k].y) / Math.hypot(line[k].x - line[0].x, line[k].z - line[0].z) : 0; };
+  const n = pts.length, i0 = before.length, Sc0 = S[i0], ScN = S[i0 + n - 1];
+  const gA = before.length ? grade([...before].reverse(), pts[0].y) : 0, gB = after.length ? grade(after, pts[n - 1].y) : 0;
+  // (each point's [lowest, highest] for parting on the level, if it's near a switch)
+  const part = pts.map((p, i) => {
+    let lo = -Infinity, hi = Infinity;
+    const keep = (sep, ref) => { if (sep >= PART_TILL) return; const dev = PART * Math.max(0, sep - PART_FROM); lo = Math.max(lo, ref - dev); hi = Math.min(hi, ref + dev); };
+    if (sepA) keep(sepA[i], pts[0].y + gA * (S[i0 + i] - Sc0));
+    if (sepB) keep(sepB[i], pts[n - 1].y + gB * (ScN - S[i0 + i]));
+    return lo > hi ? [(lo + hi) / 2, (lo + hi) / 2] : [lo, hi];
+  });
+  const last = n - 1, Sc = S.slice(i0, i0 + n);
+  const G0 = Math.max(G, 1.01 * Math.abs(pts[last].y - pts[0].y) / Math.max(1, Sc[last] - Sc[0]));
+  const fit = (bands) => {
+    const y = taut(S, bands, true), out = y.slice(i0, i0 + n);
+    // (no steeper than a curve may be, between its switches: unless they're further apart than that)
+    for (let i = 1; i < last; i++) { const d = (Sc[i] - Sc[i - 1]) * G0; out[i] = Math.min(Math.max(out[i], out[i - 1] - d), out[i - 1] + d); }
+    for (let i = last - 1; i > 0; i--) { const d = (Sc[i + 1] - Sc[i]) * G0; out[i] = Math.min(Math.max(out[i], out[i + 1] - d), out[i + 1] + d); }
+    return out;
+  };
+  const within = (b, [plo, phi]) => { const lo = Math.max(plo, b[0]), hi = Math.min(phi, b[1]); return lo <= hi ? [lo, hi] : [Math.max(-1e4, plo), Math.min(1e4, phi)]; }; // (parting wins)
+  // the corridor (no cutting deeper than a cutting, nor a bank higher than a bank), and parting on the level
+  let y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? within(b, part[k - i0]) : b)));
+  // (but if keeping in the corridor too, over a hill say, leaves it no way down to its switch at a grade
+  // it may climb, the parting wins: it goes through, in a deeper cutting (a tunnel only under a really
+  // big hill), or over on a higher bank, once it's apart)
+  const off = (y) => y.some((h, i) => h < part[i][0] - 0.5 || h > part[i][1] + 0.5);
+  if (off(y)) {
+    const wide = all.map((p, k) => { const n = naturalHeight(p.x, p.z), b = band[k]; return [Math.min(b[0], Math.max(BED_Y, n - PART_CUT)), Math.max(b[1], n < WATER_Y ? WATER_Y + 12 : n + PART_FILL)]; });
+    y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? within(wide[k], part[k - i0]) : b)));
+    // (and if even that won't do, straight through: a tunnel or a bridge)
+    if (off(y)) y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? [Math.max(-1e4, part[k - i0][0]), Math.min(1e4, part[k - i0][1])] : b)));
+  }
+  for (let i = 0; i < n; i++) pts[i].y = y[i];
 }
 
 // ---------- routing a line over the land ----------
