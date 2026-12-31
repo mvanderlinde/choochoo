@@ -67,8 +67,10 @@ track; add `?tracks=grown` to the address for the original.
      the same heights until they're apart: each keeps exactly to the line's grade carried on through
      the switch till they're 10 m apart (their beds side by side), then within a quarter of how much
      further apart they are (so the ground between them is a gentle bank, never one up on a ledge
-     above, or under, the other). So that they can, a mountain junction's switches are never further
-     apart in height than its curves can climb leaving 50 m level at each end (`switchRange`). If the land would make that too steep, over a hill
+     above, or under, the other). So that they can, once the lines have picked their ends, a mountain
+     junction's switches are never further apart in height than the curve between them can climb
+     leaving 50 m level at each end: the two come closer, as far as their lines can still climb (not a
+     line with a station or depot, nor a summit loop's switch) (`settleHeights`). If the land would make that too steep, over a hill
      say, the curve goes through it in a deeper cutting or a tunnel once it's apart (`joinUp`).
   6. In the game, no switch is on a bridge or in a tunnel: a line's bridge or tunnel ends 15 m before
      it, and each curve stays on the ground until it's 20 m from the others from that switch, then gets

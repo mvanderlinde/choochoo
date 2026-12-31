@@ -355,12 +355,11 @@ export function planArea(seed, x0, z0, x1, z1) {
       a.y = v.y + (want * (o.y - v.y) > 0 ? Math.sign(want) * Math.min(Math.abs(want), JUNCTION_LIFT, Math.abs(o.y - v.y)) : 0);
       if (a.y !== v.y) a.moved = v.y;
     }
-    // (and no two switches further apart in height than the curve between them can climb, leaving it
-    // the first and last LEVEL_RUN on the level with the curves it parts from (see joinUp): the one moved
-    // further gives way, back towards the junction's height, where they all fit)
+    // (and no two switches further apart in height than the curve between them can climb: the one
+    // moved further gives way, back towards the junction's height, where they all fit)
     for (let round = 0; round < 8; round++) for (const A of v.arms) for (const B of v.arms) {
       if (A === B || A.moved === undefined) continue;
-      const lim = 0.8 * MAX_GRADE * Math.max(0, Math.hypot(A.x - B.x, A.z - B.z) - 2 * LEVEL_RUN), ya = A.y, yb = B.y ?? v.y;
+      const lim = 0.8 * MAX_GRADE * Math.hypot(A.x - B.x, A.z - B.z), ya = A.y, yb = B.y ?? v.y;
       if (Math.abs(ya - yb) <= lim || (B.moved !== undefined && Math.abs(yb - v.y) > Math.abs(ya - v.y))) continue;
       const t = yb + Math.sign(ya - yb) * lim;
       A.y = (t - v.y) * (ya - v.y) > 0 && Math.abs(t - v.y) < Math.abs(ya - v.y) ? t : v.y;
@@ -826,6 +825,36 @@ export function settleHeights(lines) {
     const st = pickStop(l, Ip, Iq, a, b);
     l.armP.fy = st ? st.a : a; l.armQ.fy = st ? st.b : b;
   }
+  // (and in the mountains, no two switches of a junction further apart in height than the curve
+  // between them can climb, leaving it its first and last LEVEL_RUN level with the curves it parts from
+  // (see joinUp): the two come closer, each as far as its line can still climb to it)
+  const ends = new Map();
+  for (const l of lines) if (l.route) { const C = 0.98 * climb(l.route), st = !!l.route.stop; ends.set(l.armP, [l.armQ, C, st]); ends.set(l.armQ, [l.armP, C, st]); }
+  const verts = new Set(lines.flatMap((l) => (l.route ? [l.p, l.q] : [])));
+  for (const v of verts) {
+    if (v.flat) continue;
+    const arms = v.arms.filter((a) => ends.has(a) || (a.loop && a.y !== undefined)); // (a summit loop's switch stays put)
+    for (let round = 0; round < 4; round++) for (let i = 0; i < arms.length; i++) for (let j = i + 1; j < arms.length; j++) {
+      const A = arms[i], B = arms[j], lim = curveGrade(v) * Math.max(0, Math.hypot(A.x - B.x, A.z - B.z) - 2 * LEVEL_RUN);
+      const yA = A.fy ?? A.y, yB = B.fy ?? B.y, ex = Math.abs(yA - yB) - lim;
+      if (ex <= 0.01) continue;
+      const [hi, lo] = yA > yB ? [A, B] : [B, A];
+      let dHi = -ex / 2, dLo = ex / 2;
+      dHi = movable(hi, dHi); dLo = movable(lo, Math.min(ex - Math.abs(dHi), ex));
+      if (Math.abs(dHi) + Math.abs(dLo) < ex) dHi = movable(hi, -(ex - Math.abs(dLo)));
+      if (dHi) hi.fy += dHi; if (dLo) lo.fy += dLo;
+    }
+  }
+  function movable(a, dy) {
+    // as far as dy as a's line can still climb between its ends (not at all if it has a station or a
+    // depot: that was fitted to its ends)
+    if (!ends.has(a)) return 0;
+    const [o, C, st] = ends.get(a), y = a.fy + dy;
+    if (st) return 0;
+    if (Math.abs(y - o.fy) <= C) return dy;
+    const lim = o.fy + Math.sign(y - o.fy) * C;
+    return (lim - a.fy) * dy > 0 ? lim - a.fy : 0;
+  }
   for (const l of lines) if (l.route) lineHeights(l.route, l.armP.fy, l.armQ.fy);
 }
 const clampTo = (y, [lo, hi]) => Math.min(hi, Math.max(lo, y));
@@ -837,12 +866,10 @@ function climb(r) {
 }
 const curveGrade = (v) => 0.85 * (v.flat ? LOW_GRADE : MAX_GRADE);
 // Where switch a may be: [lowest, highest].
-// (the curves between switches climb only between their first and last LEVEL_RUN, where they keep
-// level with the curves they part from)
 function switchRange(v, a) {
   const others = v.arms.filter((b) => b !== a);
   if (!others.length) return [BED_Y, Infinity];
-  const G = curveGrade(v), reach = (b) => 0.5 * G * Math.max(0, Math.min(...v.arms.filter((c) => c !== b).map((c) => Math.hypot(c.x - b.x, c.z - b.z))) - (v.flat ? 0 : 2 * LEVEL_RUN));
+  const G = curveGrade(v), reach = (b) => 0.5 * G * Math.min(...v.arms.filter((c) => c !== b).map((c) => Math.hypot(c.x - b.x, c.z - b.z)));
   // (the middle: the junction's height, or in gentle country the height that suits its ground (it may
   // have been raised to help a line climb, but the lines are routed now); or as near that as a summit
   // loop's switch lets it be)
