@@ -408,7 +408,7 @@ function nearestAlong(e, p) {
   return best;
 }
 const SWITCH_OPEN = 15; // (no tunnel or bridge this near a junction's switch...)
-const SWITCH_SEP = 12;  // (...nor till a curve from it is this far from the others: room for a portal (8.5 m) or a deck each)
+const SWITCH_SEP = 20;  // (...nor till a curve from it is this far from the others: as far as the curves keep to the same heights, plan.js joinUp)
 const STATION_OPEN = 120; // (no tunnel or bridge this far either side of a station: its platform and the easing either side)
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }

@@ -1278,7 +1278,7 @@ function leaving(a) {
 // where two curves part, each keeps close to the line's grade carried on through the switch, within a
 // quarter of how far it is from the others: so the two are never more than half that apart in height,
 // and the ground between them is a gentle bank, not a cliff with one up on a ledge above the other.)
-const PART = 0.25, PART_TILL = 20;
+const PART = 0.25, PART_TILL = 20, PART_CUT = 30, PART_FILL = 12;
 function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   const before = leaving(A).reverse(), after = leaving(B);
   if (!before.length && !after.length) return;
@@ -1312,9 +1312,15 @@ function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   // the corridor (no cutting deeper than a cutting, nor a bank higher than a bank), and parting on the level
   let y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? within(b, part[k - i0]) : b)));
   // (but if keeping in the corridor too, over a hill say, leaves it no way down to its switch at a grade
-  // it may climb, the parting wins: it goes through, in a deeper cutting or a tunnel, once it's apart)
-  const off = y.some((h, i) => h < part[i][0] - 0.5 || h > part[i][1] + 0.5);
-  if (off) y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? [Math.max(-1e4, part[k - i0][0]), Math.min(1e4, part[k - i0][1])] : b)));
+  // it may climb, the parting wins: it goes through, in a deeper cutting (a tunnel only under a really
+  // big hill), or over on a higher bank, once it's apart)
+  const off = (y) => y.some((h, i) => h < part[i][0] - 0.5 || h > part[i][1] + 0.5);
+  if (off(y)) {
+    const wide = all.map((p, k) => { const n = naturalHeight(p.x, p.z), b = band[k]; return [Math.min(b[0], Math.max(BED_Y, n - PART_CUT)), Math.max(b[1], n < WATER_Y ? WATER_Y + 12 : n + PART_FILL)]; });
+    y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? within(wide[k], part[k - i0]) : b)));
+    // (and if even that won't do, straight through: a tunnel or a bridge)
+    if (off(y)) y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? [Math.max(-1e4, part[k - i0][0]), Math.min(1e4, part[k - i0][1])] : b)));
+  }
   for (let i = 0; i < n; i++) pts[i].y = y[i];
 }
 

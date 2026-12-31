@@ -69,7 +69,7 @@ track; add `?tracks=grown` to the address for the original.
      bank, never one up on a ledge above the other); if the land would make that too steep, over a hill
      say, the curve goes through it in a deeper cutting or a tunnel once it's apart (`joinUp`).
   6. In the game, no switch is on a bridge or in a tunnel: a line's bridge or tunnel ends 15 m before
-     it, and each curve stays on the ground until it's 12 m from the others from that switch, then gets
+     it, and each curve stays on the ground until it's 20 m from the others from that switch, then gets
      its own deck or portal (`openEnds` in `planned.js`).
 
   A switch's height depends only on its own junction and its own line, so every square's plan has the
