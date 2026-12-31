@@ -22,6 +22,7 @@ const DROP = 0.08;             // chance a line is left out (at most one at each
 const MARGIN = 35;             // routes keep this far inside their strip (so neighbours are 2x this apart)
 const MIN_GAP = (95 * Math.PI) / 180; // lines leave a junction at least this far apart
 export const MAX_GRADE = 0.2;  // steepest the line climbs in the mountains (a toddler's railway: up the mountainside!)
+const LEVEL_RUN = 50;        // (how far from its switch a curve keeps level with the one it parts from: till they're PART_FROM apart)
 const JUNCTION_LIFT = 25;    // (a junction is at most this far above or below its own ground; in gentle
                              // country it keeps much closer: see setY)
 const BED_Y = WATER_Y + 2;   // the track bed never goes lower than this (a cutting below it would flood)
@@ -354,11 +355,12 @@ export function planArea(seed, x0, z0, x1, z1) {
       a.y = v.y + (want * (o.y - v.y) > 0 ? Math.sign(want) * Math.min(Math.abs(want), JUNCTION_LIFT, Math.abs(o.y - v.y)) : 0);
       if (a.y !== v.y) a.moved = v.y;
     }
-    // (and no two switches further apart in height than the curve between them can climb: the one
-    // moved further gives way, back towards the junction's height, where they all fit)
+    // (and no two switches further apart in height than the curve between them can climb, leaving it
+    // the first and last LEVEL_RUN on the level with the curves it parts from (see joinUp): the one moved
+    // further gives way, back towards the junction's height, where they all fit)
     for (let round = 0; round < 8; round++) for (const A of v.arms) for (const B of v.arms) {
       if (A === B || A.moved === undefined) continue;
-      const lim = 0.8 * MAX_GRADE * Math.hypot(A.x - B.x, A.z - B.z), ya = A.y, yb = B.y ?? v.y;
+      const lim = 0.8 * MAX_GRADE * Math.max(0, Math.hypot(A.x - B.x, A.z - B.z) - 2 * LEVEL_RUN), ya = A.y, yb = B.y ?? v.y;
       if (Math.abs(ya - yb) <= lim || (B.moved !== undefined && Math.abs(yb - v.y) > Math.abs(ya - v.y))) continue;
       const t = yb + Math.sign(ya - yb) * lim;
       A.y = (t - v.y) * (ya - v.y) > 0 && Math.abs(t - v.y) < Math.abs(ya - v.y) ? t : v.y;
@@ -835,10 +837,12 @@ function climb(r) {
 }
 const curveGrade = (v) => 0.85 * (v.flat ? LOW_GRADE : MAX_GRADE);
 // Where switch a may be: [lowest, highest].
+// (the curves between switches climb only between their first and last LEVEL_RUN, where they keep
+// level with the curves they part from)
 function switchRange(v, a) {
   const others = v.arms.filter((b) => b !== a);
   if (!others.length) return [BED_Y, Infinity];
-  const G = curveGrade(v), reach = (b) => 0.5 * G * Math.min(...v.arms.filter((c) => c !== b).map((c) => Math.hypot(c.x - b.x, c.z - b.z)));
+  const G = curveGrade(v), reach = (b) => 0.5 * G * Math.max(0, Math.min(...v.arms.filter((c) => c !== b).map((c) => Math.hypot(c.x - b.x, c.z - b.z))) - (v.flat ? 0 : 2 * LEVEL_RUN));
   // (the middle: the junction's height, or in gentle country the height that suits its ground (it may
   // have been raised to help a line climb, but the lines are routed now); or as near that as a summit
   // loop's switch lets it be)
@@ -1275,10 +1279,11 @@ function leaving(a) {
 // A curve's heights (pts from switch A to switch B), carrying on from the line coming in at A and on
 // into the line going out at B: the straightest way through its corridor, between those.
 // (sepA, sepB: how far each point is from the other curves from switch A, and from B. Near a switch,
-// where two curves part, each keeps close to the line's grade carried on through the switch, within a
-// quarter of how far it is from the others: so the two are never more than half that apart in height,
-// and the ground between them is a gentle bank, not a cliff with one up on a ledge above the other.)
-const PART = 0.25, PART_TILL = 20, PART_CUT = 30, PART_FILL = 12;
+// where two curves part, each keeps to the line's grade carried on through the switch, exactly, till
+// it's PART_FROM from the others (their beds side by side, so neither is under the other), then within a
+// quarter of how much further apart they are: so the ground between them is a gentle bank, never a cliff
+// with one up on a ledge above the other.)
+const PART = 0.25, PART_FROM = 10, PART_TILL = 30, PART_CUT = 30, PART_FILL = 12;
 function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   const before = leaving(A).reverse(), after = leaving(B);
   if (!before.length && !after.length) return;
@@ -1294,7 +1299,7 @@ function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   // (each point's [lowest, highest] for parting on the level, if it's near a switch)
   const part = pts.map((p, i) => {
     let lo = -Infinity, hi = Infinity;
-    const keep = (sep, ref) => { if (sep >= PART_TILL) return; const dev = PART * sep; lo = Math.max(lo, ref - dev); hi = Math.min(hi, ref + dev); };
+    const keep = (sep, ref) => { if (sep >= PART_TILL) return; const dev = PART * Math.max(0, sep - PART_FROM); lo = Math.max(lo, ref - dev); hi = Math.min(hi, ref + dev); };
     if (sepA) keep(sepA[i], pts[0].y + gA * (S[i0 + i] - Sc0));
     if (sepB) keep(sepB[i], pts[n - 1].y + gB * (ScN - S[i0 + i]));
     return lo > hi ? [(lo + hi) / 2, (lo + hi) / 2] : [lo, hi];
