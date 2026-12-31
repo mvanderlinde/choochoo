@@ -550,14 +550,32 @@ export function junctionCurves(v, live = () => true) {
   const arms = v.arms.filter((a) => (a.loop ? true : live(a) && !isolated(a.line, live)));
   if (arms.length === 1) return [...out, balloon(v, arms[0])];
   // (each curve is one piece of track, used both ways: from A to B is the same rails as from B to A)
+  const curves = [];
   for (const [ia, A] of arms.entries()) for (const [ib, B] of arms.entries()) {
     if (ib <= ia) continue;
     const { pts, R } = curveBetween(A, B);
+    curves.push({ from: A, to: B, pts, radius: R, v });
+  }
+  // (how far each point of a curve is from the other curves from the same switch, at either end: where
+  // two curves part, they keep to the same heights till they're apart, see joinUp)
+  const seg = (q, a, b) => {
+    const abx = b.x - a.x, abz = b.z - a.z, L = abx * abx + abz * abz;
+    const t = L ? Math.max(0, Math.min(1, ((q.x - a.x) * abx + (q.z - a.z) * abz) / L)) : 0;
+    return Math.hypot(q.x - a.x - abx * t, q.z - a.z - abz * t);
+  };
+  const apart = (c, arm) => c.pts.map((q) => {
+    let m = Infinity;
+    for (const o of curves) if (o !== c && (o.from === arm || o.to === arm)) for (let j = 1; j < o.pts.length; j++) m = Math.min(m, seg(q, o.pts[j - 1], o.pts[j]));
+    if (summit && (summit.from === arm || summit.to === arm)) for (let j = 1; j < summit.pts.length; j++) m = Math.min(m, seg(q, summit.pts[j - 1], summit.pts[j]));
+    return m;
+  });
+  for (const c of curves) {
+    const { from: A, to: B, pts } = c, sepA = apart(c, A), sepB = apart(c, B);
     pts.forEach((p, i) => { p.y = mix(yOf(A, v), yOf(B, v), i / (pts.length - 1)); });
     const G = (v.flat ? LOW_GRADE : MAX_GRADE) * 0.9;
     fitHeights(pts, yOf(A, v), yOf(B, v), G);
-    joinUp(pts, A, B, G);
-    out.push({ from: A, to: B, pts, radius: R, v });
+    joinUp(pts, A, B, G, sepA, sepB);
+    out.push(c);
   }
   return out;
 }
@@ -1256,7 +1274,12 @@ function leaving(a) {
 }
 // A curve's heights (pts from switch A to switch B), carrying on from the line coming in at A and on
 // into the line going out at B: the straightest way through its corridor, between those.
-function joinUp(pts, A, B, G) {
+// (sepA, sepB: how far each point is from the other curves from switch A, and from B. Near a switch,
+// where two curves part, each keeps close to the line's grade carried on through the switch, within a
+// quarter of how far it is from the others: so the two are never more than half that apart in height,
+// and the ground between them is a gentle bank, not a cliff with one up on a ledge above the other.)
+const PART = 0.25, PART_TILL = 20;
+function joinUp(pts, A, B, G, sepA = null, sepB = null) {
   const before = leaving(A).reverse(), after = leaving(B);
   if (!before.length && !after.length) return;
   const all = [...before, ...pts, ...after];
@@ -1264,13 +1287,35 @@ function joinUp(pts, A, B, G) {
   const S = all.map((p, i) => (s += i ? Math.hypot(p.x - all[i - 1].x, p.z - all[i - 1].z) : 0));
   const band = all.map((p, i) => (i < before.length || i >= before.length + pts.length ? [p.y, p.y] : corridor(naturalHeight(p.x, p.z), p.y)));
   band[before.length] = [pts[0].y, pts[0].y]; band[before.length + pts.length - 1] = [pts[pts.length - 1].y, pts[pts.length - 1].y];
-  const y = taut(S, band, true);
-  for (let i = 0; i < pts.length; i++) pts[i].y = y[before.length + i];
-  // (no steeper than a curve may be, between its switches: unless they're further apart than that)
-  const last = pts.length - 1, Sc = S.slice(before.length, before.length + pts.length);
-  G = Math.max(G, 1.01 * Math.abs(pts[last].y - pts[0].y) / Math.max(1, Sc[last] - Sc[0]));
-  for (let i = 1; i < last; i++) { const d = (Sc[i] - Sc[i - 1]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i - 1].y - d), pts[i - 1].y + d); }
-  for (let i = last - 1; i > 0; i--) { const d = (Sc[i + 1] - Sc[i]) * G; pts[i].y = Math.min(Math.max(pts[i].y, pts[i + 1].y - d), pts[i + 1].y + d); }
+  // (the grade the line comes in at, at each switch: carried on through it, along the curve)
+  const grade = (line, y0) => { const k = line.findIndex((q, i) => i && Math.hypot(q.x - line[0].x, q.z - line[0].z) > 20); return k > 0 ? (y0 - line[k].y) / Math.hypot(line[k].x - line[0].x, line[k].z - line[0].z) : 0; };
+  const n = pts.length, i0 = before.length, Sc0 = S[i0], ScN = S[i0 + n - 1];
+  const gA = before.length ? grade([...before].reverse(), pts[0].y) : 0, gB = after.length ? grade(after, pts[n - 1].y) : 0;
+  // (each point's [lowest, highest] for parting on the level, if it's near a switch)
+  const part = pts.map((p, i) => {
+    let lo = -Infinity, hi = Infinity;
+    const keep = (sep, ref) => { if (sep >= PART_TILL) return; const dev = PART * sep; lo = Math.max(lo, ref - dev); hi = Math.min(hi, ref + dev); };
+    if (sepA) keep(sepA[i], pts[0].y + gA * (S[i0 + i] - Sc0));
+    if (sepB) keep(sepB[i], pts[n - 1].y + gB * (ScN - S[i0 + i]));
+    return lo > hi ? [(lo + hi) / 2, (lo + hi) / 2] : [lo, hi];
+  });
+  const last = n - 1, Sc = S.slice(i0, i0 + n);
+  const G0 = Math.max(G, 1.01 * Math.abs(pts[last].y - pts[0].y) / Math.max(1, Sc[last] - Sc[0]));
+  const fit = (bands) => {
+    const y = taut(S, bands, true), out = y.slice(i0, i0 + n);
+    // (no steeper than a curve may be, between its switches: unless they're further apart than that)
+    for (let i = 1; i < last; i++) { const d = (Sc[i] - Sc[i - 1]) * G0; out[i] = Math.min(Math.max(out[i], out[i - 1] - d), out[i - 1] + d); }
+    for (let i = last - 1; i > 0; i--) { const d = (Sc[i + 1] - Sc[i]) * G0; out[i] = Math.min(Math.max(out[i], out[i + 1] - d), out[i + 1] + d); }
+    return out;
+  };
+  const within = (b, [plo, phi]) => { const lo = Math.max(plo, b[0]), hi = Math.min(phi, b[1]); return lo <= hi ? [lo, hi] : [Math.max(-1e4, plo), Math.min(1e4, phi)]; }; // (parting wins)
+  // the corridor (no cutting deeper than a cutting, nor a bank higher than a bank), and parting on the level
+  let y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? within(b, part[k - i0]) : b)));
+  // (but if keeping in the corridor too, over a hill say, leaves it no way down to its switch at a grade
+  // it may climb, the parting wins: it goes through, in a deeper cutting or a tunnel, once it's apart)
+  const off = y.some((h, i) => h < part[i][0] - 0.5 || h > part[i][1] + 0.5);
+  if (off) y = fit(band.map((b, k) => (k > i0 && k < i0 + last ? [Math.max(-1e4, part[k - i0][0]), Math.min(1e4, part[k - i0][1])] : b)));
+  for (let i = 0; i < n; i++) pts[i].y = y[i];
 }
 
 // ---------- routing a line over the land ----------

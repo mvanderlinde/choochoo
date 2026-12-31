@@ -63,7 +63,14 @@ track; add `?tracks=grown` to the address for the original.
   4. Each line's heights again, between those switches.
   5. Each curve and turning loop, carrying on the lines' grades through the switches, so the ride runs
      smoothly from a line through a junction onto the next line; and each summit loop's changes of
-     grade rounded off (`roundOff`), as the lines' are.
+     grade rounded off (`roundOff`), as the lines' are. Where two curves part at a switch they keep to
+     the same heights until they're apart: each stays near the line's grade carried on through the
+     switch, within a quarter of how far it is from the other (so the ground between them is a gentle
+     bank, never one up on a ledge above the other); if the land would make that too steep, over a hill
+     say, the curve goes through it in a deeper cutting or a tunnel once it's apart (`joinUp`).
+  6. In the game, no switch is on a bridge or in a tunnel: a line's bridge or tunnel ends 15 m before
+     it, and each curve stays on the ground until it's 12 m from the others from that switch, then gets
+     its own deck or portal (`openEnds` in `planned.js`).
 
   A switch's height depends only on its own junction and its own line, so every square's plan has the
   same, and the line and the curves meet exactly.

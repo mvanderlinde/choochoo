@@ -53,6 +53,9 @@ export function findSpans(e, opts) {
     // previous edge. Otherwise start it a little way in, so it gets its portal / abutment.
     if (d < 12 && type && type !== opts.prevEnd) type = null;
     if (d === 0 && opts.prevEnd) type = opts.prevEnd; // ...and one that does carry on gets its exit here at the latest
+    // (planned track: keep the ends that meet a junction in the open, so no switch is on a bridge or
+    // in a tunnel; the track runs on a bank or in a cutting there, and the bridge or tunnel starts beyond)
+    if (opts.openEnds && (d < opts.openEnds[0] || d > e.length - opts.openEnds[1])) type = null;
     pts.push({ d, type, diff, open });
     if (d >= e.length) break;
   }

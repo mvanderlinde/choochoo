@@ -183,7 +183,7 @@ export class PlannedNetwork extends TrackNetwork {
   // A piece of the plan as an edge from node `from` (and, the other way, to it): drawn the first way.
   // (stop: a line's station or depot, from the plan: built by main.js, via onEdgeAdded; and a depot's
   // yard loop then, here)
-  piece(id, pts, from, to, back, { station = null, depot = null, grand = null } = {}) {
+  piece(id, pts, from, to, back, { station = null, depot = null, grand = null, open = [0, 0] } = {}) {
     let pair = this.pieces.get(id);
     if (pair) return pair;
     const p = pts.map(([x, y, z]) => new V3(x, y, z)), q = p.map((v) => v.clone()).reverse();
@@ -194,7 +194,10 @@ export class PlannedNetwork extends TrackNetwork {
     // (no tunnel or bridge by a station: the ground round it is levelled to its platform, stations.js,
     // and the track's cutting or bank carries on from there)
     const at = station ? nearestAlong(a, station) : null;
-    a.spans = findSpans(a, { depot: !!depot, prevEnd: n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null });
+    // (and none at a junction's switches, at its arms: a line ends its bridge or tunnel a little before,
+    // and each curve stays out in the open until it's clear of the others from the same switch, openFrom)
+    const atArm = (n) => String(n.key).includes('#'), openEnds = [Math.max(open[0], atArm(from) ? SWITCH_OPEN : 0), Math.max(open[1], atArm(to) ? SWITCH_OPEN : 0)];
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: openEnds[0] ? null : n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null, openEnds });
     if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
@@ -228,6 +231,32 @@ export class PlannedNetwork extends TrackNetwork {
     return pair;
   }
 
+  // How far from each end a junction's curve stays out in the open (no bridge or tunnel): from its
+  // switch till it's SWITCH_SEP from every other curve from that switch, so where two curves part
+  // they're on the ground together, and each gets its own portal or deck once they're apart.
+  openEnds(v, c) {
+    const seg = (q, a, b) => {
+      const abx = b[0] - a[0], abz = b[2] - a[2], L = abx * abx + abz * abz;
+      const t = L ? Math.max(0, Math.min(1, ((q[0] - a[0]) * abx + (q[2] - a[2]) * abz) / L)) : 0;
+      return Math.hypot(q[0] - a[0] - abx * t, q[2] - a[2] - abz * t);
+    };
+    const from = (pts, key, own) => {
+      // (the others from that switch; a loop's own other end is one too, as both its ends are there)
+      const others = v.curves.filter((o) => o !== c && (o.from === key || o.to === key)).map((o) => o.pts);
+      if (own) others.push(own);
+      let s = 0;
+      for (let i = 0; i < pts.length; i++) {
+        if (i) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]);
+        let m = Infinity;
+        for (const P of others) for (let j = 1; j < P.length; j++) m = Math.min(m, seg(pts[i], P[j - 1], P[j]));
+        if (m >= SWITCH_SEP) return s + 6;
+      }
+      return s;
+    };
+    const P = c.pts, half = P.length >> 1, loop = c.from === c.to;
+    return [from(P, c.from, loop ? P.slice(half) : null), from([...P].reverse(), c.to, loop ? P.slice(0, half + 1) : null)];
+  }
+
   // Everything that leaves a node.
   generateOuts(node) {
     if (node.built || node.key === undefined) return; // (a depot yard's own nodes come with their edges)
@@ -254,7 +283,7 @@ export class PlannedNetwork extends TrackNetwork {
       if (a.loop) {
         // (into a summit loop, round it either way)
         const c = v.curves.find((c) => c.summit);
-        const [f, r] = this.piece(`${v.id}#summit`, c.pts, node, this.node(a.key, 'in'), [node, this.node(a.key, 'in')]);
+        const [f, r] = this.piece(`${v.id}#summit`, c.pts, node, this.node(a.key, 'in'), [node, this.node(a.key, 'in')], { open: this.openEnds(v, c) });
         outs.push(f, r);
       } else {
         // (a junction's lines always come with it)
@@ -266,11 +295,11 @@ export class PlannedNetwork extends TrackNetwork {
       for (const c of v.curves) {
         if (c.summit) continue;
         if (c.loop && c.from === a.key) {
-          const [f, r] = this.piece(`${v.id}#turn`, c.pts, node, this.node(a.key, 'out'), [node, this.node(a.key, 'out')]);
+          const [f, r] = this.piece(`${v.id}#turn`, c.pts, node, this.node(a.key, 'out'), [node, this.node(a.key, 'out')], { open: this.openEnds(v, c) });
           outs.push(f, r);
         } else if (c.from === a.key || c.to === a.key) {
           const id = `${v.id}#${c.from}>${c.to}`;
-          const [f, r] = this.piece(id, c.pts, this.node(c.from, 'in'), this.node(c.to, 'out'), [this.node(c.to, 'in'), this.node(c.from, 'out')]);
+          const [f, r] = this.piece(id, c.pts, this.node(c.from, 'in'), this.node(c.to, 'out'), [this.node(c.to, 'in'), this.node(c.from, 'out')], { open: this.openEnds(v, c) });
           outs.push(c.from === a.key ? f : r);
         }
       }
@@ -378,6 +407,8 @@ function nearestAlong(e, p) {
   for (let d = best - 2; d <= best + 2; d += 0.1) { e.pointAt(d, v); const dd = (v.x - p.x) ** 2 + (v.z - p.z) ** 2; if (dd < bd) { bd = dd; best = d; } }
   return best;
 }
+const SWITCH_OPEN = 15; // (no tunnel or bridge this near a junction's switch...)
+const SWITCH_SEP = 12;  // (...nor till a curve from it is this far from the others: room for a portal (8.5 m) or a deck each)
 const STATION_OPEN = 120; // (no tunnel or bridge this far either side of a station: its platform and the easing either side)
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }

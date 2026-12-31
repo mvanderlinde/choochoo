@@ -9,7 +9,9 @@ import { GROUND_C, SNOW_LINE, TREE_LINE } from './terrain.js';
 const SIZE = 9600, N = 120, CS = SIZE / N, M = N + 3;
 const BUDGET_MS = 3;      // building time per frame
 const MOVE = 900;         // rebuild once the train is this far from the middle
-const DROP = 30;          // how far it sinks under the terrain tiles
+const DROP = 30;          // how far it sinks under the terrain tiles, at their edge (where the newest are still being built)...
+const DEEP = 600, DEEP_IN = 200; // ...and further in, all the way down out of the way: the track can run far below the
+                          // land in a tunnel or a deep cutting, and only 30 m down it would cut through them
 
 const rock = new THREE.Color(0x857d74), snow = new THREE.Color(0xf4f7fb), sand = new THREE.Color(0xd9c98f), forest = new THREE.Color(0x2f5a2c);
 
@@ -32,7 +34,8 @@ export class FarLand {
       sh.uniforms.uNear = this.near;
       sh.vertexShader = 'uniform vec4 uNear;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 farW = modelMatrix * vec4(transformed, 1.0);
-        if (farW.x > uNear.x && farW.x < uNear.z && farW.z > uNear.y && farW.z < uNear.w) transformed.y -= ${DROP.toFixed(1)};`);
+        float farIn = min(min(farW.x - uNear.x, uNear.z - farW.x), min(farW.z - uNear.y, uNear.w - farW.z));
+        if (farIn > 0.0) transformed.y -= ${DROP.toFixed(1)} + ${DEEP.toFixed(1)} * smoothstep(0.0, ${DEEP_IN.toFixed(1)}, farIn);`);
     };
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;

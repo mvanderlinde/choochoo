@@ -69,7 +69,7 @@ export class Terrain {
       if (d < st.townR + 60) h = mix(st.townY, h, smooth(st.townR * 0.6, st.townR + 60, d));
     }
     if (this.depots) h = this.depots.flatten(x, z, h);
-    const n = this.net.nearest(x, z, 70);
+    const { n, open, tunnel } = this.net.nearestEach(x, z, 70);
     if (n) {
       const bed = n.y - 0.55;
       if (n.mode === 'tunnel') {
@@ -93,6 +93,10 @@ export class Terrain {
         if (h < bed) { inner = mix(4.5, 7, k); outer = inner + Math.min(25, 2 + diff * 2.2); } // embankments: a bank, not a plain
         h = mix(bed, h, smooth(inner, outer, n.d));
       }
+      // Two tracks close together. Over another track's tunnel (one going under this one) keep its roof...
+      if (tunnel && tunnel.e !== n.e && (n.mode === 'normal' || n.mode === 'bridge') && tunnel.y < n.y - 4 && tunnel.d < 7) h = Math.max(h, tunnel.y + 8);
+      // ...and never bury another track's rails under a mountain kept for a tunnel that's nearer
+      if ((n.mode === 'tunnel' || n.mode === 'portal') && open && open.e !== n.e && open.d < 10) h = Math.min(h, mix(open.mode === 'bridge' ? open.y - 4 : open.y - 0.55, h, smooth(4.5, 10, open.d)));
     }
     return this.roads.flatten(x, z, h);
   }

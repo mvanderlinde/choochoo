@@ -558,6 +558,24 @@ export class TrackNetwork {
     }
     return bp && { d: Math.sqrt(best), y: bp.y, mode: bp.mode, endDist: bp.endDist, depth: bp.depth };
   }
+  // The same, and also the nearest point out in the open (not in a tunnel) and the nearest in a tunnel,
+  // for where two tracks are close: the ground's shaped for the nearest, but mustn't bury the other's
+  // rails or open up the other's tunnel (terrain.js)
+  nearestEach(x, z, maxR) {
+    let b = maxR * maxR, bo = b, bt = b, p = null, po = null, pt = null;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), r = Math.ceil(maxR / CELL);
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      const arr = this.grid.get(this.key(cx + i, cz + j));
+      if (!arr) continue;
+      for (const q of arr) {
+        const dx = q.x - x, dz = q.z - z, d2 = dx * dx + dz * dz;
+        if (d2 < b) { b = d2; p = q; }
+        if (q.mode === 'tunnel') { if (d2 < bt) { bt = d2; pt = q; } } else if (d2 < bo) { bo = d2; po = q; }
+      }
+    }
+    const out = (q, d2) => q && { d: Math.sqrt(d2), y: q.y, mode: q.mode, endDist: q.endDist, depth: q.depth, e: q.e };
+    return { n: out(p, b), open: out(po, bo), tunnel: out(pt, bt) };
+  }
 
   // ---------- meshes ----------
   buildEdgeMeshes(e) {
