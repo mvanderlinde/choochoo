@@ -200,7 +200,9 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   worlds). A dirty train (over half dirty) doesn't find more of them, as on the grown track, but heads
   for the nearest: at each junction it goes the way to the nearest depot it can turn into, unless you
   pick (`washWay` in `planned.js`, over the plan up to 12 km ahead), with bubbles on that way's arrow,
-  and turns into the depot, where the wash is picked already. Riding 25 km on each of seeds 1-10,
+  and turns into the depot, where the wash is picked already. A train out of fuel does the same to the
+  nearest depot or station, whichever way you pick (`endWay`, with a fuel pump on the arrow), and the
+  ride ends there. Riding 25 km on each of seeds 1-10,
   getting dirty 3.5 km after each wash (`tools/ride.html?wash=steer|random`): heading for the nearest,
   29 washes, 3.6 km dirty on average before it turns into a depot (the longest 11 km); at random, 5
   washes, 15 km on average, and 7 of the 10 rides still dirty at the end (up to 22 km).

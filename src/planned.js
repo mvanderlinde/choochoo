@@ -321,16 +321,22 @@ export class PlannedNetwork extends TrackNetwork {
   // null if neither does within WASH_SEARCH (a dirty train heads for the wash: main.js). At a depot's
   // own points, into its yard. Searched over the plan (the lines and the junctions' curves), so
   // nothing's built for it; only as far as the plan's in yet.
-  washWay(node) {
+  washWay(node) { return this.wayTo(node, false); }
+  // The same, to a depot or a station, whichever's nearer (a train out of fuel heads for the end of the
+  // ride: main.js).
+  endWay(node) { return this.wayTo(node, true); }
+  wayTo(node, stations) {
     if (!node.isJunction) return null;
     if (node.left.yard) return 'left';
     if (node.right.yard) return 'right';
-    const dl = this.toDepot(node.left), dr = this.toDepot(node.right);
+    const dl = this.toStop(node.left, stations), dr = this.toStop(node.right, stations);
     return dl === Infinity && dr === Infinity ? null : dl <= dr ? 'left' : 'right';
   }
-  // How far it is along edge e and on to the nearest depot the train can turn into (Infinity if none
-  // within WASH_SEARCH). (A depot's yard is only off its line going from the line's first switch.)
-  toDepot(e) {
+  // How far it is along edge e and on to the nearest depot the train can turn into (and with stations,
+  // the nearest station either way), Infinity if none within WASH_SEARCH. (A depot's yard is only off
+  // its line going from the line's first switch.)
+  toStop(e, stations = false) {
+    if (stations && e.stationAt != null) return e.stationAt;
     const len = (pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]); return s; };
     const lineLen = (l) => (l.len ??= len(l.pts));
     // (how far along the line its depot's points are: DEPOT_PIECE before its middle)
@@ -340,15 +346,24 @@ export class PlannedNetwork extends TrackNetwork {
       l.pts.forEach((p, i) => { const d = Math.hypot(p[0] - l.depot.x, p[2] - l.depot.z); if (d < bd) { bd = d; im = i; } });
       return (l.depotAt = Math.max(0, len(l.pts.slice(0, im + 1)) - DEPOT_PIECE));
     };
+    // (how far along the line its station is)
+    const stationAt = (l) => {
+      if (l.stationAt !== undefined) return l.stationAt;
+      let im = 0, bd = Infinity;
+      l.pts.forEach((p, i) => { const d = Math.hypot(p[0] - l.station.x, p[2] - l.station.z); if (d < bd) { bd = d; im = i; } });
+      return (l.stationAt = len(l.pts.slice(0, im + 1)));
+    };
     const best = new Map(), queue = [[e.length, e.to.key, e.to.dir]];
     while (queue.length) {
       let k = 0;
       for (let i = 1; i < queue.length; i++) if (queue[i][0] < queue[k][0]) k = i;
       const [d, key, dir] = queue.splice(k, 1)[0], id = `${key}|${dir}`;
       if (d > WASH_SEARCH) return Infinity;
+      if (dir === 'goal') return d; // (the nearest stop)
       if (best.has(id)) continue;
       best.set(id, d);
       const go = (dd, k2, dir2) => { if (!best.has(`${k2}|${dir2}`)) queue.push([d + dd, k2, dir2]); };
+      const goal = (dd) => queue.push([d + dd, '', 'goal']);
       if (key.includes('@')) {
         // (either end of a depot's piece of line: at its start going the first way, the depot's points)
         const [lid, end] = key.split('@'), l = this.lineById.get(lid);
@@ -366,7 +381,8 @@ export class PlannedNetwork extends TrackNetwork {
         if (a.loop) { const c = v.curves.find((c) => c.summit); if (c) go(len(c.pts), key, 'in'); continue; }
         const l = this.lineAt.get(key);
         if (!l) continue;
-        if (l.from === key) { if (l.depot) return d + depotAt(l); go(lineLen(l), l.to, 'in'); }
+        if (stations && l.station) goal(l.from === key ? stationAt(l) : lineLen(l) - stationAt(l));
+        else if (l.from === key) { if (l.depot) goal(depotAt(l)); else go(lineLen(l), l.to, 'in'); }
         else go(lineLen(l), l.from, 'in');
       } else {
         for (const c of v.curves) {
@@ -474,7 +490,7 @@ function nearestAlong(e, p) {
 const SWITCH_OPEN = 15; // (no tunnel or bridge this near a junction's switch...)
 const SWITCH_SEP = 20;  // (...nor till a curve from it is this far from the others: as far as the curves keep to the same heights, plan.js joinUp)
 const DEPOT_PIECE = 200; // (a depot's piece of line: this far either side of its middle, cutOf)
-const WASH_SEARCH = 12000; // (how far a dirty train looks for a depot: washWay)
+const WASH_SEARCH = 12000; // (how far a dirty train looks for a depot, or a train out of fuel for a stop: wayTo)
 const STATION_OPEN = 120; // (no tunnel or bridge this far either side of a station: its platform and the easing either side)
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
