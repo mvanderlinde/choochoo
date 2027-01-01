@@ -226,7 +226,7 @@ const CAM_MODES = 4;
 // what each key (or touch button, which pretends to be a key) does when pressed
 let mash = true; // bells for key-mashing and taps on the world (not at the calmer stimulation levels)
 function press(key) {
-  if (fuel.ending) return; // (the ride's over)
+  if (fuel.ending) { if (key === 'Enter') playAgain(); return; } // (the ride's over)
   if (!started || paused) { if (key === 'Enter' || key === ' ' || key === 'ArrowUp' || key === 'Escape') start(); return; } // on the start (or pause) screen
   if (key === 'Escape') { pause(); return; }
   switch (key) {
@@ -662,6 +662,12 @@ function updateCamera(dt, snap) {
 // the train carries on at full speed to the next station or depot, stops there by itself, and the ride ends.
 const fuelEl = document.getElementById('fuel'), fuelFill = fuelEl.querySelector('.fill');
 const thanksEl = document.getElementById('thanks');
+// ▶ Play Again on the end screen: a new ride, as if the game had just been opened (after the PIN, if
+// there is one, so it's the grown-ups who decide)
+const againEl = document.getElementById('again');
+const playAgain = () => { if (thanksEl.classList.contains('on') && !menu0.open) menu0.askPin('Enter the PIN to play again', () => location.reload()); };
+againEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); playAgain(); });
+againEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); playAgain(); } });
 const fuel = { used: 0, out: false, ending: false, on: false };
 // (on Play and after a pause: a full tank whenever Fuel's just been turned on)
 function applyFuel() {

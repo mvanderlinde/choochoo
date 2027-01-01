@@ -69,7 +69,7 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
   }
 
   // a 4-digit keypad: done(code, again) gets each full code; again(message) clears it for another go
-  function keypad(title, sub, done, foot) {
+  function keypad(title, sub, done, foot, onCancel = null) {
     const panel = el('div', 'panel pinPanel');
     const x = el('button', 'x', '✕'); x.setAttribute('aria-label', 'Close');
     tap(x, () => cancel());
@@ -104,7 +104,7 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
       else if (e.key === 'Escape') cancel();
     });
     // closing the keypad goes back to the settings, or out of them if we were unlocking
-    function cancel() { if (settings.pin && !unlocked) close(); else mainPanel(); }
+    function cancel() { if (onCancel) onCancel(); else if (settings.pin && !unlocked) close(); else mainPanel(); }
   }
   let unlocked = false;
 
@@ -154,7 +154,7 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
     panel.append(el('h3', '', 'Settings PIN'));
     const pinRow = el('div', 'pinRow');
     if (settings.pin) {
-      pinRow.append(el('span', 'note', 'On: the PIN is needed to open Settings.'));
+      pinRow.append(el('span', 'note', 'On: the PIN is needed to open Settings, and to play again when the fuel runs out.'));
       const change = el('button', 'small', 'Change PIN'), off = el('button', 'small', 'Turn off');
       tap(change, () => newPin());
       tap(off, () => { settings.pin = null; save(); mainPanel(); });
@@ -189,5 +189,14 @@ export function startMenu(startEl, { onPlay, onQualityChange, inGame = () => fal
     if (settings.quality !== loadedQuality) onQualityChange();
   }
 
-  return { get open() { return !!dialog; } };
+  return {
+    get open() { return !!dialog; },
+    // the PIN, if one's set, before something only grown-ups should do (then onOk); ✕ or Escape backs out
+    askPin(sub, onOk) {
+      if (!settings.pin) return onOk();
+      keypad('Grown-ups only', sub, (code, again) => {
+        if (code === settings.pin) { close(); onOk(); } else again('Wrong PIN. Try again.');
+      }, 'Forgot it? Open the game with ?resetpin added to the address.', close);
+    },
+  };
 }

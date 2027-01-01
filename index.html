@@ -68,7 +68,7 @@
   button.big.play { background: #2fbf4a; }
   button.big.gear { background: #3f7fd6; }
   /* the settings dialog (grown-ups) */
-  #settings { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
+  #settings { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box;
     background: rgba(20, 45, 90, .6); overflow-y: auto; touch-action: pan-y; }
   #settings .panel { position: relative; background: #fff; color: #1d3e7a; border-radius: 28px; padding: clamp(18px, 4vmin, 32px); width: min(100%, 520px);
     box-sizing: border-box; box-shadow: 0 12px 40px rgba(0,0,0,.3); margin: auto; text-align: left; }
@@ -110,7 +110,7 @@
   #fuel.empty .bar { border-color: #e0453a; }
   body.touch #fuel { left: var(--l); top: calc(max(16px, env(safe-area-inset-top)) + 62px); }
   /* the end of the ride, when the fuel's run out */
-  #thanks { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px;
+  #thanks { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; gap: clamp(20px, 5vmin, 48px); align-items: center; justify-content: center; text-align: center; padding: 16px;
     background: rgba(40, 90, 160, .92); color: #fff; font-size: clamp(36px, 9vmin, 80px); font-weight: 900; text-shadow: 0 4px 0 rgba(0,0,0,.25);
     opacity: 0; pointer-events: none; transition: opacity 2.5s; }
   #thanks.on { opacity: 1; pointer-events: auto; }
@@ -201,7 +201,7 @@
 <div id="pax"></div>
 <div id="weather"></div>
 <div id="fuel"><span class="icon">⛽</span><span>E</span><div class="bar"><div class="fill"></div></div><span>F</span></div>
-<div id="thanks">Thanks for playing! :)</div>
+<div id="thanks"><div>Thanks for playing! :)</div><button class="big play" id="again">▶ Play Again</button></div>
 <div id="hint">Press ⬆️ to go!</div>
 <div id="depotMenu"></div>
 <div id="arrows"><div class="arrow" id="aL" data-key="ArrowLeft">⬅</div><div class="arrow" id="aR" data-key="ArrowRight">➡</div></div>
