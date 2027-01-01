@@ -34,6 +34,21 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY_HORIZON);
 scene.fog = new THREE.Fog(SKY_HORIZON, 250, 820);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 4000);
+// Fit the view to the window. Listening from the start, so turning the device while the game is still
+// loading counts too, and checked every frame as well, because iOS can fire 'resize' (or none at all)
+// before it reports the new size.
+let redraw = false;
+const viewSize = new THREE.Vector2();
+const fitView = () => {
+  const s = renderer.getSize(viewSize);
+  if (s.x === innerWidth && s.y === innerHeight) return;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  redraw = true; // (resizing clears the canvas, even while paused)
+};
+addEventListener('resize', fitView);
+addEventListener('orientationchange', () => setTimeout(fitView, 300));
 
 const hemi = new THREE.HemisphereLight(0xdff1ff, 0x5a7a3a, 1.2);
 scene.add(hemi);
@@ -271,13 +286,6 @@ renderer.domElement.addEventListener('pointerdown', (e) => { if (started && mash
 addEventListener('contextmenu', (e) => { if (touch) e.preventDefault(); });
 addEventListener('keyup', (e) => held.delete(e.key));
 addEventListener('blur', () => held.clear());
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  redraw = true; // (resizing clears the canvas, even while paused)
-});
-let redraw = false;
 
 // ---------- HUD ----------
 const arrowsEl = document.getElementById('arrows');
@@ -689,6 +697,7 @@ try { await renderer.compileAsync(scene, camera); } catch { /* compiled on the f
 let shown = false;
 
 renderer.setAnimationLoop(() => {
+  fitView();
   if (paused || ended) { clock.getDelta(); if (redraw) { redraw = false; renderer.render(scene, camera); } return; } // (the canvas keeps the last frame)
   const dt = Math.min(clock.getDelta(), 0.05);
   time += dt;
