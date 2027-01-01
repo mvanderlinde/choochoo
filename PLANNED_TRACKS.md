@@ -111,6 +111,13 @@ track; add `?tracks=grown` to the address for the original.
     (`skiLift`): up the mountainside, inside the line's strip (so clear of every other line), clear of
     summit loops and of the line itself; 200-340 m long (the grown track's are all 340 m), with the
     run on whichever side has room. A spot with no clear way up for a lift isn't a ski village.
+  - Anywhere else in the mountains (mountainness over 0.5), or at a ski village's spot with no way up
+    for its lift, a line has a **mountain village**: a station like a ski village's, without the lift.
+    Every station in the mountains is mountain-sized: level 35 m either side of its middle (longer
+    than the train), easing into the grade over 45 m, with a village levelled 60 m round it (not
+    105 m), so it fits on a mountainside without moving the line far off its climb. 23 of 78 mountain
+    lines in ten worlds have a station (3 did before): one every 2.0 km of mountain line, against 1.5 km
+    in gentle country. Most of the rest are short lines between junctions, with no room for one.
 - **Grand bridges** are part of the plan too (`grandSpots` and `pickStop` in `plan.js`): a line with no
   depot or station gets one if there's a spot for it. The bridge is over a wide river (with ships) or a
   six-lane highway, a straight corridor across the line that's carved into the land (`crossings.js`).
@@ -175,11 +182,10 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   there. Most of the track in quarries is up on the stepped walls or across the pits on bridges,
   rather than along the pit floors as on the grown track (it looks fine: the work sites are in view
   below). 8 of 109 work sites have track across their pads, so don't get going.
-- **Ski villages are a little rarer than on the grown track**: one for every 7.8 km of mountain line in
-  the plan (9 in ten worlds, every one with its chairlift clear of the track by 63 m or more), against
-  one every ~7 km of mountain riding on the grown track. Most mountain lines wind too much for even a
-  40 m platform, or climb too steeply to level one. And as random rides on planned track go into the
-  mountains less, you come to them less often there: 3 in 250 km of riding (the grown track: 6).
+- **Ski villages are rarer than on the grown track**: most mountain spots have no clear way up for a
+  chairlift inside the line's strip, so most mountain stations are mountain villages without one
+  (see above). Random rides on planned track go into the mountains less, so you come to them less
+  often there.
 - **Depots are a little rarer than on the grown track, and don't come sooner for a dirty train**: one
   for every 11 km of line in the plan, but riding at random, one every ~84 km (the grown track, with a
   clean train: every ~63 km; a dirty train finds them much more often there). Most lines are too short

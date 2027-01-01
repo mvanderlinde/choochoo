@@ -132,7 +132,7 @@ class Station {
     this.platform = this.trackPos.clone().addScaledVector(this.s, 3.9);
     this.platformTop = this.trackPos.y + 0.9;
     this.townY = this.trackPos.y - 0.5;
-    this.townR = 105;
+    this.townR = edge.stationTown ?? 105; // (smaller in the mountains: plan.js, SPECIAL)
     this.served = empty;
     this.busy = false;
     this.timers = [];

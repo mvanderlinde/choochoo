@@ -197,7 +197,7 @@ export class PlannedNetwork extends TrackNetwork {
     // (and none at a junction's switches, at its arms: a line ends its bridge or tunnel a little before,
     // and each curve stays out in the open until it's clear of the others from the same switch, openFrom)
     const atArm = (n) => String(n.key).includes('#'), openEnds = [Math.max(open[0], atArm(from) ? SWITCH_OPEN : 0), Math.max(open[1], atArm(to) ? SWITCH_OPEN : 0)];
-    a.spans = findSpans(a, { depot: !!depot, prevEnd: openEnds[0] ? null : n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null, openEnds });
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: openEnds[0] ? null : n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - (station.open ?? STATION_OPEN), at + (station.open ?? STATION_OPEN)] : null, openEnds });
     if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
@@ -205,6 +205,7 @@ export class PlannedNetwork extends TrackNetwork {
       // (how far along each way it is: the nearest point of the drawn track to the planned spot)
       a.wantsStation = true; a.stationAt = at; b.stationAt = a.length - at;
       a.stationSeed = hash(id) ^ this.seed;
+      a.stationTown = station.town; // (a mountain station's smaller village: plan.js, SPECIAL)
       a.stationLift = station.lift; // (a ski village's chairlift: which way it goes up the mountain, as planned)
     }
     if (depot) { a.wantsDepot = true; a.depotSide = depot.side; a.depotSeed = hash(id) ^ this.seed; }
