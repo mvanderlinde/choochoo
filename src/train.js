@@ -44,8 +44,13 @@ export class Train {
   }
 
   choose(side) { this.choice = side; }
-  // (unless you pick, a dirty train heads for the nearest depot's wash: main.js sets washWay)
-  resolvedSide(node) { return node ? (this.choice ?? (this.wantsWash ? node.washWay : null) ?? node.defaultSide) : null; }
+  // (a train out of fuel heads for the nearest station or depot, to end the ride, whatever you pick; and
+  // unless you pick, a dirty train heads for the nearest depot's wash: main.js sets endWay and washWay)
+  resolvedSide(node) {
+    if (!node) return null;
+    if (this.wantsEnd && node.endWay) return node.endWay;
+    return this.choice ?? (this.wantsWash ? node.washWay : null) ?? node.defaultSide;
+  }
 
   nextEdge(e) {
     const n = e.to;

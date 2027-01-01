@@ -226,7 +226,7 @@ const CAM_MODES = 4;
 // what each key (or touch button, which pretends to be a key) does when pressed
 let mash = true; // bells for key-mashing and taps on the world (not at the calmer stimulation levels)
 function press(key) {
-  if (fuel.ending) return; // (the ride's over)
+  if (fuel.ending) { if (key === 'Enter') playAgain(); return; } // (the ride's over)
   if (!started || paused) { if (key === 'Enter' || key === ' ' || key === 'ArrowUp' || key === 'Escape') start(); return; } // on the start (or pause) screen
   if (key === 'Escape') { pause(); return; }
   switch (key) {
@@ -318,7 +318,7 @@ const stopHooks = {
 function stationAhead() {
   for (const { edge, start } of train.routeAhead(350)) {
     const st = edge.station;
-    if (!st || st.served) continue;
+    if (!st || (st.served && !fuel.out)) continue; // (out of fuel, it stops at any station, to end the ride)
     const dist = start + (edge.stationAt ?? edge.length / 2);
     if (dist > -60 && dist < 350) return { st, dist };
   }
@@ -351,6 +351,10 @@ function updateStations(next, crossing) {
     for (const st of stations.list) {
       if (st.startStop(train, stopHooks)) { activeStop = st; sound.chime(); sound.say(`Welcome to ${st.name}!`); if (fuel.out) endRide(); break; }
     }
+  }
+  // (out of fuel at a station it's already been to: no one's getting on or off, but the ride ends here)
+  if (started && fuel.out && !activeStop && train.speed < 0.05 && next?.st.served && Math.abs(next.dist + STOP_OFFSET) < 3) {
+    sound.chime(); sound.say(`Welcome to ${next.st.name}!`); endRide();
   }
 
   // Only a few short hints, for grown-ups helping out: how to start, and the two things you can do.
@@ -441,7 +445,11 @@ function creep(to, left, throttle, stopAt = Infinity) {
 function depotAssist(y, throttle, dt) {
   if (!y) { if (menu) closeMenu(); return throttle; }
   const dp = y.dp, v = dp.visit;
-  if (!v) {
+  // out of fuel, the ride ends at any depot, even one it's been to: it stops where the menu would be;
+  // or, in the middle of a visit, once that's done
+  if (fuel.out && v && y.toMenu <= -3) {
+    if (v.choice === 'wash' ? y.washLeft < 0 : v.choice === 'paint' ? y.houseLeft < 0 : v.sleep === 'awake') endRide();
+  } else if (fuel.out || !v) {
     if (y.toMenu < -3) return throttle; // (somehow past it already)
     train.speed = Math.min(train.speed, Math.sqrt(2 * 4 * Math.max(0, y.toMenu - 0.2)));
     if (train.speed < 0.05 && y.toMenu < 3) openMenu(dp);
@@ -654,6 +662,12 @@ function updateCamera(dt, snap) {
 // the train carries on at full speed to the next station or depot, stops there by itself, and the ride ends.
 const fuelEl = document.getElementById('fuel'), fuelFill = fuelEl.querySelector('.fill');
 const thanksEl = document.getElementById('thanks');
+// ▶ Play Again on the end screen: a new ride, as if the game had just been opened (after the PIN, if
+// there is one, so it's the grown-ups who decide)
+const againEl = document.getElementById('again');
+const playAgain = () => { if (thanksEl.classList.contains('on') && !menu0.open) menu0.askPin('Enter the PIN to play again', () => location.reload()); };
+againEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); playAgain(); });
+againEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); playAgain(); } });
 const fuel = { used: 0, out: false, ending: false, on: false };
 // (on Play and after a pause: a full tank whenever Fuel's just been turned on)
 function applyFuel() {
@@ -736,12 +750,18 @@ renderer.setAnimationLoop(() => {
 
   // a dirty train heads for the wash: at each junction it goes the way to the nearest depot (unless you
   // pick), and that arrow has bubbles on it (worked out once per junction, as the train nears it)
-  train.wantsWash = train.dirt.amount > WASH_AT && !yard;
+  // and a train out of fuel heads for the nearest station or depot, where the ride ends (whichever way
+  // you pick), with a fuel pump on that arrow
+  train.wantsEnd = fuel.out && !fuel.ending && !yard;
+  train.wantsWash = train.dirt.amount > WASH_AT && !yard && !train.wantsEnd;
   let jn = train.upcomingJunction();
+  if (jn && train.wantsEnd && jn.node.endWay === undefined && net.endWay) { jn.node.endWay = net.endWay(jn.node); jn = train.upcomingJunction(); }
   if (jn && train.wantsWash && jn.node.washWay === undefined && net.washWay) { jn.node.washWay = net.washWay(jn.node); jn = train.upcomingJunction(); }
-  const side = train.resolvedSide(jn?.node), washSide = train.wantsWash ? jn?.node.washWay : null;
+  const side = train.resolvedSide(jn?.node), washSide = train.wantsWash ? jn?.node.washWay : null, endSide = train.wantsEnd ? jn?.node.endWay : null;
   aL.classList.toggle('wash', washSide === 'left');
   aR.classList.toggle('wash', washSide === 'right');
+  aL.classList.toggle('fuelOut', endSide === 'left');
+  aR.classList.toggle('fuelOut', endSide === 'right');
   net.updateSigns(jn?.node, side, time);
   arrowsEl.style.opacity = jn && jn.dist < 260 ? 1 : 0.3;
   aL.classList.toggle('on', side === 'left');
