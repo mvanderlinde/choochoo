@@ -936,9 +936,9 @@ const STOPS = {
     chance: 1,
     flat: 140,  // (the yard: tracks.js and depot.js level the line 120 m either side of the depot's middle)
     ease: 80,
-    end: 260,   // (the depot's piece of line is 400 m long, and the line either side of it at least 60 m)
-    bend: [[120, 0.8], [200, 3]],
-    rough: 10,
+    end: 250,   // (the depot's piece of line is 400 m long, and the line either side of it at least 50 m)
+    bend: [[120, 2], [200, 6]], // (nearly straight: it's made straight through the yard, straighten)
+    rough: 14,
   },
 };
 const ST_ROOM = 120;  // a station is this far from its strip's sides (its town; the next line is another MARGIN beyond)
@@ -1039,7 +1039,7 @@ function stopSpots(l, kind) {
   function spotAt(c, x, z, tx, tz, sk) {
     const Q = SPECIAL[sk], room = Q?.room ?? ST_ROOM, flat = Q?.flat ?? K.flat;
     if (kind === 'station' && (kite.some(([a, b]) => distSeg(x, z, a, b) < room) || summit(x, z, room))) return false;
-    if (kind === 'depot' && mountainness(x, z) > 0.2) return false;
+    if (kind === 'depot' && mountainness(x, z) > 0.35) return false;
     // straight: the stretch through it bends no more than so far off its chord
     let bent = false;
     for (const [h, off] of Q?.bend ?? K.bend) {
@@ -1223,6 +1223,9 @@ function grandBands(r, sp, y) {
 function pickStop(l, Ip, Iq, a0, b0) {
   const r = l.route;
   r.station = null; r.depot = null; r.grand = null;
+  // (a route is shared by every square's plan with its line in it: put it back as it was routed, if
+  // another square's straightened it for its depot)
+  if (r.routed) { r.routed.pts.forEach((p, i) => { r.pts[i].x = p[0]; r.pts[i].z = p[1]; }); r.nat = r.routed.nat.slice(); }
   const roll = hash(0, 3, 5, hashStr(l.id) ^ l.seed)();
   const kinds = [];
   // (a line through a quarry, or the mountains, has its station there before anything else: SPECIAL)
@@ -1276,12 +1279,30 @@ function pickStop(l, Ip, Iq, a0, b0) {
       const pts = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
       lineHeights(r, a, b, st, pts);
       if (st.bands.some(([i, [lo, hi]]) => lo === hi && Math.abs(pts[i].y - lo) > 0.02)) continue; // (the easing either side is smoothed a little: that's fine)
+      if (kind === 'depot') straighten(r, st.s);
       r[kind] = st; r.stop = st;
       return { a, b };
     }
   }
   r.stop = null;
   return null;
+}
+// A depot's yard is built straight (depot.js), beside its line: so the line is made straight through
+// it, along the chord DEPOT_STRAIGHT either side of its middle (where it's no more than its bend
+// allows off it: well inside the line's strip), easing back onto its route over the next
+// DEPOT_BLEND (clear of the switches).
+const DEPOT_STRAIGHT = 150, DEPOT_BLEND = 95;
+function straighten(r, c) {
+  r.routed ??= { pts: r.pts.map((p) => [p.x, p.z]), nat: r.nat.slice() };
+  const S = r.S, [x0, z0] = along(r, c - DEPOT_STRAIGHT), [x1, z1] = along(r, c + DEPOT_STRAIGHT);
+  const L = Math.hypot(x1 - x0, z1 - z0), tx = (x1 - x0) / L, tz = (z1 - z0) / L;
+  for (let i = 0; i < S.length; i++) {
+    const d = Math.abs(S[i] - c);
+    if (d >= DEPOT_STRAIGHT + DEPOT_BLEND) continue;
+    const p = r.pts[i], u = (p.x - x0) * tx + (p.z - z0) * tz, w = 1 - smooth(DEPOT_STRAIGHT, DEPOT_STRAIGHT + DEPOT_BLEND, d);
+    p.x = mix(p.x, x0 + tx * u, w); p.z = mix(p.z, z0 + tz * u, w);
+    r.nat[i] = naturalHeight(p.x, p.z);
+  }
 }
 // Where a switch at the end of the line (dir -1: the start, 1: the end) can be, to climb to point i
 // through the corridor (within I): [lowest, highest], or null if nowhere.

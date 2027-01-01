@@ -85,9 +85,13 @@ track; add `?tracks=grown` to the address for the original.
     (120 m from the line's strip sides, so no other line comes within ~155 m, and clear of summit loops)
     on dry, fairly even ground. The line is level 60 m either side of its middle (the platform, and the
     train stopped at it), easing into its grade over the next 60 m.
-  - A **depot** is in gentle country, on a 400 m piece of line (cut out of the line in the game:
-    `planned.js`) that's straight through its middle and level 140 m either side, easing over the next
-    80 m, with its yard beside it on whichever side fits inside the line's strip (so clear of every
+  - A **depot** is in gentle country (mountainness under 0.35), on a 400 m piece of line (cut out of the
+    line in the game: `planned.js`) that's nearly straight (no more than 2 m off its chord over 120 m
+    either side of its middle, 6 m over 200 m) and level 140 m either side, easing over the next 80 m.
+    Its yard is built straight (`depot.js`), so the line is made straight through it: along the chord
+    150 m either side of its middle, easing back onto its route over the next 95 m (`straighten`:
+    it moves no more than a few metres, well inside its strip; the tightest curve that makes is no
+    tighter than the line's own). Its yard is beside it on whichever side fits inside the line's strip (so clear of every
     other line) on dry, even ground. The train can turn into it only going one way along the line (the
     other way, it's a trailing junction, as on a real railway); the rest is the grown track's depot:
     the wash, the paint shop and the sleeping shed.
@@ -118,6 +122,10 @@ track; add `?tracks=grown` to the address for the original.
     105 m), so it fits on a mountainside without moving the line far off its climb. 23 of 78 mountain
     lines in ten worlds have a station (3 did before): one every 2.0 km of mountain line, against 1.5 km
     in gentle country. Most of the rest are short lines between junctions, with no room for one.
+    A mountain village looks like one, whatever the country round about (`alpine.js`): chalets on a
+    green pasture (shingled, with flower boxes, below the snow), cows with bells grazing in a fenced
+    meadow across the line, goats on a boulder past the platform, milk churns on the platform, and
+    its own names.
 - **Grand bridges** are part of the plan too (`grandSpots` and `pickStop` in `plan.js`): a line with no
   depot or station gets one if there's a spot for it. The bridge is over a wide river (with ships) or a
   six-lane highway, a straight corridor across the line that's carved into the land (`crossings.js`).
@@ -186,10 +194,16 @@ Measured with `tools/plan.html` on seeds 1-4, 12 x 12 km each, and by riding 25 
   chairlift inside the line's strip, so most mountain stations are mountain villages without one
   (see above). Random rides on planned track go into the mountains less, so you come to them less
   often there.
-- **Depots are a little rarer than on the grown track, and don't come sooner for a dirty train**: one
-  for every 11 km of line in the plan, but riding at random, one every ~84 km (the grown track, with a
-  clean train: every ~63 km; a dirty train finds them much more often there). Most lines are too short
-  for one (it needs 520 m of line).
+- **Depots**: one for every 6.7 km of line in the plan (104 in ten worlds; 61, one per 11.5 km, before
+  their lines could be straightened). Most lines are too short for one (it needs 500 m of line). A
+  line has a depot or a station, not both, so more depots cost some stations (418 to 390 in ten
+  worlds). A dirty train (over half dirty) doesn't find more of them, as on the grown track, but heads
+  for the nearest: at each junction it goes the way to the nearest depot it can turn into, unless you
+  pick (`washWay` in `planned.js`, over the plan up to 12 km ahead), with bubbles on that way's arrow,
+  and turns into the depot, where the wash is picked already. Riding 25 km on each of seeds 1-10,
+  getting dirty 3.5 km after each wash (`tools/ride.html?wash=steer|random`): heading for the nearest,
+  29 washes, 3.6 km dirty on average before it turns into a depot (the longest 11 km); at random, 5
+  washes, 15 km on average, and 7 of the 10 rides still dirty at the end (up to 22 km).
 - **A little under half the grand bridges are over rivers** (30 of 64 in ten worlds; on the grown track
   about 6 in 10): a river, with its banks, needs a wider strip than many lines have.
 - **Planning is about 1.3x slower** than it was before the gentle-country fixes (the game starts about
@@ -213,7 +227,7 @@ Riding 25 km on each of seeds 1-10 (`tools/ride.html`):
 | Bridges over dry land | 8.5% | 7% |
 | Dead ends | 0 | 0 |
 | Distance between stations | 2.3 km | 3.4 km |
-| Distance between depots (a clean train) | 63 km | 28 km |
+| Distance between depots (a clean train) | 63 km | 25 km |
 | Distance between grand bridges | 13 km | 14 km |
 
 (Both are noisy: 250 km takes in only a handful of depots and grand bridges, and any change to the
