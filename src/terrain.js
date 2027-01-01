@@ -52,6 +52,8 @@ export class Terrain {
       .map((c) => nightGlow(new THREE.MeshStandardMaterial({ color: c, map: wTex, roughness: 0.85, emissive: 0xffffff, emissiveMap: wLit }), 'emissiveIntensity', 0.9));
     this.chaletStone = new THREE.MeshStandardMaterial({ color: 0x8f8a82, roughness: 1 });
     this.chaletDark = new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 0.9 });
+    this.shingleMats = [0x6b3a2a, 0x4e4a47, 0x8a3b2b, 0x5b4636].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+    this.flowerMats = [0xe63946, 0xff70a6, 0xf2c12e].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
     const tri = new THREE.Shape(); tri.moveTo(-0.5, 0); tri.lineTo(0.5, 0); tri.lineTo(0, 1); tri.lineTo(-0.5, 0);
     this.gableGeo = new THREE.ExtrudeGeometry(tri, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5).rotateY(Math.PI / 2);
     this.gableGeo.userData.shared = true;
@@ -157,7 +159,7 @@ export class Terrain {
     const n = new V3(), c = new THREE.Color();
     const sand = new THREE.Color(0xd9c98f),
       rock = new THREE.Color(0x857d74), snow = new THREE.Color(0xf4f7fb), town = new THREE.Color(0xb9b3a4), gravel = new THREE.Color(0x8f877c), yard = new THREE.Color(0x77706a),
-      leafy = new THREE.Color(0xc8742c), mud = new THREE.Color(0x4b4127), dust = new THREE.Color(0xb9a888), pad = new THREE.Color(0xa08c6c);
+      leafy = new THREE.Color(0xc8742c), mud = new THREE.Color(0x4b4127), dust = new THREE.Color(0xb9a888), pad = new THREE.Color(0xa08c6c), pasture = new THREE.Color(0x8fbf5a);
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const v = j * (N + 1) + i, x = x0 + i * cs, z = z0 + j * cs, h = H[(j + 1) * M + i + 1];
       n.set(H[(j + 1) * M + i] - H[(j + 1) * M + i + 2], 2 * cs, H[j * M + i + 1] - H[(j + 2) * M + i + 1]).normalize();
@@ -172,7 +174,7 @@ export class Terrain {
         const inTown = smooth(st.townR + 10, st.townR - 20, Math.hypot(x - st.trackPos.x, z - st.trackPos.z));
         if (st.biome === 'mountain') { // ski village: snowy streets, and a snowy ski run up the mountain
           c.lerp(snow, 0.95 * Math.max(inTown, st.lift ? smooth(26, 14, liftDistance(st.lift, x, z)) : 0));
-        } else c.lerp(st.biome === 'quarry' ? dust : town, 0.85 * inTown); // (a quarry station's yard is dusty)
+        } else c.lerp(st.biome === 'quarry' ? dust : st.alpine ? pasture : town, (st.alpine ? 0.7 : 0.85) * inTown); // (a quarry station's yard is dusty, a mountain village's a green pasture)
       }
       if (this.depots?.list.size) c.lerp(yard, 0.9 * smooth(10, 0, this.depots.outside(x, z)));
       c.lerp(rock, smooth(0.86, 0.7, n.y));
@@ -316,7 +318,7 @@ export class Terrain {
         if (this.net.nearest(b.x, b.z, 18)) continue;
         if (st.lift && liftDistance(st.lift, b.x, b.z) < 12) continue;
         const y = this.heightAt(b.x, b.z);
-        if (st.biome === 'mountain') { this.addChalet(group, b, y); continue; }
+        if (st.biome === 'mountain' || st.alpine) { this.addChalet(group, b, y, st.biome === 'mountain' || groundSnow(b.x, b.z) > 0.5); continue; }
         const geo = new THREE.BoxGeometry(b.w, b.h + 1, b.d);
         boxUV(geo, b.w, b.h + 1, b.d);
         const mats = st.biome === 'christmas' ? this.northPoleMats : this.buildingMats;
@@ -344,8 +346,9 @@ export class Terrain {
     }
   }
 
-  // A ski chalet: stone base, wooden walls, a balcony, and a steep snowy gable roof (hotels are taller).
-  addChalet(group, b, y) {
+  // A chalet: stone base, wooden walls, a balcony, and a steep gable roof (hotels are taller), deep in
+  // snow, or (in a mountain village below the snow) shingled, with flower boxes along the balcony.
+  addChalet(group, b, y, snowy = true) {
     const h = b.tall ? Math.min(b.h, 14) : b.h, w = b.w, d = b.d;
     const add = (geo, mat, px, py, pz, shadow = true) => {
       const m = new THREE.Mesh(geo, mat);
@@ -364,9 +367,10 @@ export class Terrain {
       const by = y + 1.2 + (h - 0.8) * (0.45 + lvl * 0.3);
       add(new THREE.BoxGeometry(w * 0.85, 0.15, 1.1), this.chaletDark, bx, by, bz);
       add(new THREE.BoxGeometry(w * 0.85, 0.7, 0.08), this.chaletDark, b.x + fwd.x * (d / 2 + 1.05), by + 0.4, b.z + fwd.z * (d / 2 + 1.05));
+      if (!snowy) add(new THREE.BoxGeometry(w * 0.8, 0.35, 0.3), this.flowerMats[(b.roof + lvl) % this.flowerMats.length], b.x + fwd.x * (d / 2 + 1.15), by + 0.9, b.z + fwd.z * (d / 2 + 1.15), false);
     }
-    // steep gable roof, deep in snow
-    const roof = add(this.gableGeo, this.snowRoofMat, b.x, y + 0.4 + h, b.z);
+    // steep gable roof
+    const roof = add(this.gableGeo, snowy ? this.snowRoofMat : this.shingleMats[b.roof % this.shingleMats.length], b.x, y + 0.4 + h, b.z);
     roof.scale.set(w + 1.8, d * 0.6 + 1.5, d + 1.6); // ridge along the width, steep slopes front and back
     roof.userData.own = false; // shared geometry
   }
