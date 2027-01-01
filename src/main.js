@@ -368,6 +368,7 @@ let everMoved = false;
 // train wash, through the paint shop (in one end, out of the other in new colours), or into the
 // sleeping shed until morning. Each runs through its own bay of the depot building. The train drives
 // itself the rest of the way through (⬇ still stops it).
+const WASH_AT = 0.5;     // a train dirtier than this heads for the nearest depot's wash
 const DEPOT_SPEED = 4;   // m/s through the wash and the depot house
 const DEPOT_BRAKE = 2.5; // gentle braking down to it
 const lastCar = train.cars[train.cars.length - 1];
@@ -724,8 +725,14 @@ renderer.setAnimationLoop(() => {
     if (chuffAcc >= 1) { chuffAcc %= 1; sound.chuff(Math.min(1, train.speed / 20), chuffBeat++, Math.min(1, Math.max(0, train.grade) * 10)); }
   }
 
-  const jn = train.upcomingJunction();
-  const side = train.resolvedSide(jn?.node);
+  // a dirty train heads for the wash: at each junction it goes the way to the nearest depot (unless you
+  // pick), and that arrow has bubbles on it (worked out once per junction, as the train nears it)
+  train.wantsWash = train.dirt.amount > WASH_AT && !yard;
+  let jn = train.upcomingJunction();
+  if (jn && train.wantsWash && jn.node.washWay === undefined && net.washWay) { jn.node.washWay = net.washWay(jn.node); jn = train.upcomingJunction(); }
+  const side = train.resolvedSide(jn?.node), washSide = train.wantsWash ? jn?.node.washWay : null;
+  aL.classList.toggle('wash', washSide === 'left');
+  aR.classList.toggle('wash', washSide === 'right');
   net.updateSigns(jn?.node, side, time);
   arrowsEl.style.opacity = jn && jn.dist < 260 ? 1 : 0.3;
   aL.classList.toggle('on', side === 'left');

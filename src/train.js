@@ -44,7 +44,8 @@ export class Train {
   }
 
   choose(side) { this.choice = side; }
-  resolvedSide(node) { return node ? (this.choice ?? node.defaultSide) : null; }
+  // (unless you pick, a dirty train heads for the nearest depot's wash: main.js sets washWay)
+  resolvedSide(node) { return node ? (this.choice ?? (this.wantsWash ? node.washWay : null) ?? node.defaultSide) : null; }
 
   nextEdge(e) {
     const n = e.to;

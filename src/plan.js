@@ -936,9 +936,9 @@ const STOPS = {
     chance: 1,
     flat: 140,  // (the yard: tracks.js and depot.js level the line 120 m either side of the depot's middle)
     ease: 80,
-    end: 260,   // (the depot's piece of line is 400 m long, and the line either side of it at least 60 m)
-    bend: [[120, 0.8], [200, 3]],
-    rough: 10,
+    end: 250,   // (the depot's piece of line is 400 m long, and the line either side of it at least 50 m)
+    bend: [[120, 2], [200, 6]], // (nearly straight: it's made straight through the yard, straighten)
+    rough: 14,
   },
 };
 const ST_ROOM = 120;  // a station is this far from its strip's sides (its town; the next line is another MARGIN beyond)
@@ -958,11 +958,17 @@ const STOP_DEV = 5;   // (levelling it moves the line no more than this, where i
 //    grown track does (it levels the whole 260 m of a mountain station's piece, and catches up after),
 //    on a mountainside (rougher ground), in a deeper cutting or on a higher bank. Its chairlift and ski
 //    run are planned with it (skiLift).
+//  - Anywhere else in the mountains (or in a ski village's country, where there's no clear way up for
+//    its chairlift), a mountain village: a station like a ski village's, without the lift.
+// A station in the mountains is mountain-sized: level only a little longer than the train (flat), and
+// its village smaller (town: the ground levelled round it, and where its houses go), so it fits on a
+// mountainside without moving the line far off where it climbs, or levelling half the mountain.
 const SPECIAL = {
   quarry: { at: (w) => (w.quarry ?? 0) > 0.75, room: 80, rough: 28, dev: 10, cut: 25, fill: 10 },
-  ski: { at: (w) => Object.keys(w).every((b) => w[b] <= w.mountain), room: ST_ROOM, rough: 40, dev: 12, cut: 14, fill: 9, bend: [[25, 0.4], [70, 4]] },
+  ski: { at: (w) => Object.keys(w).every((b) => w[b] <= w.mountain), room: ST_ROOM, rough: 40, dev: 12, cut: 14, fill: 9, bend: [[25, 0.4], [70, 4]], flat: 35, ease: 45, town: 60 },
+  alp: { at: (w, x, z) => mountainness(x, z) > 0.5, room: 75, rough: 24, dev: 10, cut: 14, fill: 9, bend: [[25, 0.4], [70, 4]], flat: 35, ease: 45, town: 60 },
 };
-const specialAt = (x, z) => { const w = biomeWeights(x, z).w; for (const k in SPECIAL) if (SPECIAL[k].at(w)) return k; return null; };
+const specialAt = (x, z) => { const w = biomeWeights(x, z).w; for (const k in SPECIAL) if (SPECIAL[k].at(w, x, z)) return k; return null; };
 // A ski village's chairlift runs from..to metres from the station, straight up the mountainside, and its
 // ski run beside it, run metres to one side (skitown.js builds them; a lift that climbs less than rise
 // isn't worth having). On planned track it may be shorter, down to minTo, to keep clear of other track.
@@ -1026,9 +1032,14 @@ function stopSpots(l, kind) {
   };
   for (let c = K.end; c <= L - K.end; c += 8) {
     const [x, z, tx, tz] = along(r, c);
-    const sk = kind === 'station' ? specialAt(x, z) : null, Q = SPECIAL[sk], room = Q?.room ?? ST_ROOM;
-    if (kind === 'station' && (kite.some(([a, b]) => distSeg(x, z, a, b) < room) || summit(x, z, room))) continue;
-    if (kind === 'depot' && mountainness(x, z) > 0.2) continue;
+    const sk0 = kind === 'station' ? specialAt(x, z) : null;
+    // (a ski village's spot with no way up for its lift may do for a mountain village)
+    for (const sk of sk0 === 'ski' ? ['ski', 'alp'] : [sk0]) if (spotAt(c, x, z, tx, tz, sk)) break;
+  }
+  function spotAt(c, x, z, tx, tz, sk) {
+    const Q = SPECIAL[sk], room = Q?.room ?? ST_ROOM, flat = Q?.flat ?? K.flat;
+    if (kind === 'station' && (kite.some(([a, b]) => distSeg(x, z, a, b) < room) || summit(x, z, room))) return false;
+    if (kind === 'depot' && mountainness(x, z) > 0.35) return false;
     // straight: the stretch through it bends no more than so far off its chord
     let bent = false;
     for (const [h, off] of Q?.bend ?? K.bend) {
@@ -1038,26 +1049,27 @@ function stopSpots(l, kind) {
         if (Math.abs((px - x0) * (z1 - z0) - (pz - z0) * (x1 - x0)) / cl > off) bent = true;
       }
     }
-    if (bent) continue;
+    if (bent) return false;
     // a level the land along it allows (a cutting or an embankment, not a tunnel or a bridge)
     // (a quarry's or ski village's can be in a deeper cutting, or on a higher bank: see SPECIAL)
     const cut = Q?.cut ?? CUT, fill = Q?.fill ?? FILL;
     let lo = BED_Y, hi = Infinity;
-    for (let d = -K.flat; d <= K.flat; d += 8) {
+    for (let d = -flat; d <= flat; d += 8) {
       const [px, pz] = along(r, c + d), n = naturalHeight(px, pz);
       lo = Math.max(lo, n - cut + 1.5); hi = Math.min(hi, n + fill - 1.5);
     }
-    if (lo > hi) continue;
+    if (lo > hi) return false;
     if (kind === 'station') {
       // and dry ground round it for its town
       const ground = [];
-      for (const rr of [ST_TOWN / 2, ST_TOWN]) for (let a = 0; a < 12; a++) ground.push(naturalHeight(x + Math.sin(a * 0.5236) * rr, z + Math.cos(a * 0.5236) * rr));
-      if (Math.min(...ground) < WATER_Y + 1) continue;
+      const town = Q?.town ?? ST_TOWN;
+      for (const rr of [town / 2, town]) for (let a = 0; a < 12; a++) ground.push(naturalHeight(x + Math.sin(a * 0.5236) * rr, z + Math.cos(a * 0.5236) * rr));
+      if (Math.min(...ground) < WATER_Y + 1) return false;
       // (a ski village needs a clear way up the mountain for its chairlift)
       const lift = sk === 'ski' ? skiLift(c, x, z, tx, tz, hi) : null;
-      if (sk === 'ski' && !lift) continue;
+      if (sk === 'ski' && !lift) return false;
       out.push({ s: c, x, z, lo, hi, ground, special: sk, lift });
-      continue;
+      return true;
     }
     // a depot: its yard on one side or the other, inside the strip (so clear of every other line), clear
     // of the line itself where it carries on, and on dry ground
@@ -1211,10 +1223,14 @@ function grandBands(r, sp, y) {
 function pickStop(l, Ip, Iq, a0, b0) {
   const r = l.route;
   r.station = null; r.depot = null; r.grand = null;
+  // (a route is shared by every square's plan with its line in it: put it back as it was routed, if
+  // another square's straightened it for its depot)
+  if (r.routed) { r.routed.pts.forEach((p, i) => { r.pts[i].x = p[0]; r.pts[i].z = p[1]; }); r.nat = r.routed.nat.slice(); }
   const roll = hash(0, 3, 5, hashStr(l.id) ^ l.seed)();
   const kinds = [];
   // (a line through a quarry, or the mountains, has its station there before anything else: SPECIAL)
   for (const k in SPECIAL) if (r.pts.some((p, i) => i % 4 === 0 && specialAt(p.x, p.z) === k)) kinds.push(k);
+  if (kinds.includes('ski') && !kinds.includes('alp')) kinds.push('alp'); // (see stopSpots)
   if (roll < STOPS.depot.chance) kinds.push('depot');
   if (hash(0, 5, 3, hashStr(l.id) ^ l.seed)() < STOPS.station.chance) kinds.push('station');
   if (hash(0, 4, 9, hashStr(l.id) ^ l.seed)() < GRAND.chance) kinds.push('grand');
@@ -1235,24 +1251,24 @@ function pickStop(l, Ip, Iq, a0, b0) {
       if (bands) tried.push({ kind, ...sp, y, bands, score: dev + 0.04 * Math.abs(sp.s - L / 2) });
     }
     else for (const sp of spots) {
+      const Q = SPECIAL[sp.special], flat = Q?.flat ?? K.flat, ease = Q?.ease ?? K.ease; // (a quarry's or ski village's: see SPECIAL)
       const win = [];
-      for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= K.flat) win.push(base[i].y);
+      for (let i = 0; i < S.length; i++) if (Math.abs(S[i] - sp.s) <= flat) win.push(base[i].y);
       const y = clampTo(win.reduce((t, v) => t + v, 0) / win.length, [sp.lo, sp.hi]);
       const dev = Math.max(...win.map((v) => Math.abs(v - y))), rough = Math.max(...sp.ground.map((n) => Math.abs(n - y)));
-      const Q = SPECIAL[sp.special]; // (a quarry's or ski village's: see SPECIAL)
       if (dev > (Q?.dev ?? STOP_DEV) || rough > (Q?.rough ?? K.rough)) continue;
       // the line's heights through it: level, then easing into the grade it may have there
       const bands = [];
       let ok = true;
       for (let i = 0; i < S.length && ok; i++) {
         const d = Math.abs(S[i] - sp.s);
-        if (d <= K.flat) { bands.push([i, [y, y]]); continue; }
-        if (d >= K.flat + K.ease) continue;
-        const g = 0.5 * r.G[i] * (d - K.flat) ** 2 / K.ease, [blo, bhi] = Q ? [BED_Y, Infinity] : corridor(r.nat[i], r.pre[i]); // (in its levelled ground still)
+        if (d <= flat) { bands.push([i, [y, y]]); continue; }
+        if (d >= flat + ease) continue;
+        const g = 0.5 * r.G[i] * (d - flat) ** 2 / ease, [blo, bhi] = Q ? [BED_Y, Infinity] : corridor(r.nat[i], r.pre[i]); // (in its levelled ground still)
         const b = [Math.max(blo, y - g), Math.min(bhi, y + g)];
         if (b[0] > b[1]) ok = false; else bands.push([i, b]);
       }
-      if (ok) tried.push({ kind, s: sp.s, x: sp.x, z: sp.z, y, side: sp.side, lift: sp.lift, bands, score: 3 * dev + 0.5 * rough + 0.04 * Math.abs(sp.s - L / 2) });
+      if (ok) tried.push({ kind, s: sp.s, x: sp.x, z: sp.z, y, side: sp.side, lift: sp.lift, open: flat + ease, town: Q?.town, bands, score: 3 * dev + 0.5 * rough + 0.04 * Math.abs(sp.s - L / 2) });
     }
     tried.sort((a, b) => a.score - b.score);
     for (const st of tried) {
@@ -1263,12 +1279,30 @@ function pickStop(l, Ip, Iq, a0, b0) {
       const pts = r.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
       lineHeights(r, a, b, st, pts);
       if (st.bands.some(([i, [lo, hi]]) => lo === hi && Math.abs(pts[i].y - lo) > 0.02)) continue; // (the easing either side is smoothed a little: that's fine)
+      if (kind === 'depot') straighten(r, st.s);
       r[kind] = st; r.stop = st;
       return { a, b };
     }
   }
   r.stop = null;
   return null;
+}
+// A depot's yard is built straight (depot.js), beside its line: so the line is made straight through
+// it, along the chord DEPOT_STRAIGHT either side of its middle (where it's no more than its bend
+// allows off it: well inside the line's strip), easing back onto its route over the next
+// DEPOT_BLEND (clear of the switches).
+const DEPOT_STRAIGHT = 150, DEPOT_BLEND = 95;
+function straighten(r, c) {
+  r.routed ??= { pts: r.pts.map((p) => [p.x, p.z]), nat: r.nat.slice() };
+  const S = r.S, [x0, z0] = along(r, c - DEPOT_STRAIGHT), [x1, z1] = along(r, c + DEPOT_STRAIGHT);
+  const L = Math.hypot(x1 - x0, z1 - z0), tx = (x1 - x0) / L, tz = (z1 - z0) / L;
+  for (let i = 0; i < S.length; i++) {
+    const d = Math.abs(S[i] - c);
+    if (d >= DEPOT_STRAIGHT + DEPOT_BLEND) continue;
+    const p = r.pts[i], u = (p.x - x0) * tx + (p.z - z0) * tz, w = 1 - smooth(DEPOT_STRAIGHT, DEPOT_STRAIGHT + DEPOT_BLEND, d);
+    p.x = mix(p.x, x0 + tx * u, w); p.z = mix(p.z, z0 + tz * u, w);
+    r.nat[i] = naturalHeight(p.x, p.z);
+  }
 }
 // Where a switch at the end of the line (dir -1: the start, 1: the end) can be, to climb to point i
 // through the corridor (within I): [lowest, highest], or null if nowhere.

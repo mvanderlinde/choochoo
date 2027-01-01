@@ -2,12 +2,16 @@
 <style>body { font: 13px system-ui, sans-serif; margin: 16px; } td, th { padding: 2px 8px; text-align: right; } iframe { width: 480px; height: 300px; border: 0; }</style>
 <p>Rides the game's track (planned, or the original with <code>?tracks=grown</code>) for <code>km</code> km on each seed,
 taking left or right at random at each junction, and measures what the train goes over.
-<code>?mode=grown|planned|both&amp;from=1&amp;to=10&amp;km=25</code></p>
+<code>?mode=grown|planned|both&amp;from=1&amp;to=10&amp;km=25&amp;wash=steer|random</code></p>
 <table id="out"><tr><th>track</th><th>seed</th><th>km</th><th>gentle km</th><th>ups &amp; downs / km (gentle)</th><th>steeper than 6% (gentle)</th><th>steepest</th><th>tunnel</th><th>tunnels in gentle country</th><th>bridge over dry land</th><th>dead ends</th><th>km between stations</th><th>km between depots (to turn into)</th><th>km between grand bridges</th><th>ups &amp; downs on junction curves</th><th>s</th></tr></table>
 <div id="frame"></div>
 <script type="module">
 const q = new URLSearchParams(location.search);
 const from = +(q.get('from') ?? 1), to = +(q.get('to') ?? 10), km = +(q.get('km') ?? 25), mode = q.get('mode') ?? 'both';
+// ?wash=steer|random: the train gets dirty DIRTY_AFTER m after each wash; then it heads for the nearest
+// depot at each junction (steer: as the game does, planned track only) or carries on at random, and
+// this measures how far it goes dirty before it turns into one
+const wash = q.get('wash'), DIRTY_AFTER = 3500;
 const modes = mode === 'both' ? ['grown', 'planned'] : [mode];
 window.results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,7 +22,7 @@ async function ride(w, seed) {
   const { mountainness } = await w.eval("import('/src/plan.js')");
   const net = w.game.net, t = w.game.train, rand = mulberry32(seed * 7919);
   const V = t.loco.group.position.clone();
-  let e = t.edge, total = 0, deadEnds = 0, stations = 0, depots = 0, grands = 0;
+  let e = t.edge, total = 0, deadEnds = 0, stations = 0, depots = 0, grands = 0, clean = 0, dirtyKm = [], dirtyLeft = 0;
   const pts = [];
   while (total < km * 1000) {
     net.expand(e, Math.max(0, e.length - 50)); // (from near its end: as the game does, by the time the train gets there)
@@ -29,9 +33,12 @@ async function ride(w, seed) {
     if (e.wantsStation || e.stationAt !== undefined) stations++;
     if (e.crossing) grands++;
     if (e.wantsDepot || (e.yard && !e.road)) depots++; // (past a depot on the main line, or turning into its yard)
+    if (wash && e.yard && !e.road) { if (clean > DIRTY_AFTER) dirtyKm.push((clean - DIRTY_AFTER) / 1000); clean = 0; } // (turned into a depot: washed)
+    clean += e.length;
     const outs = e.to.outs;
     if (!outs.length) { deadEnds++; break; }
-    e = outs[rand() < 0.5 ? 0 : outs.length - 1];
+    const way = wash === 'steer' && clean > DIRTY_AFTER && e.to.isJunction && net.washWay ? net.washWay(e.to) : null;
+    e = way ? e.to[way] : outs[rand() < 0.5 ? 0 : outs.length - 1];
     t.edge = e; t.d = 0; t.history = [];
     if (pts.length % 400 < 60) await sleep(0);
   }
@@ -51,7 +58,8 @@ async function ride(w, seed) {
     else if (dir <= 0 && y > loY + 2) { if (dir < 0) { bumps++; if (jn) jBumps++; } dir = 1; hiY = y; }
     if (dir >= 0) hiY = Math.max(hiY, y); if (dir <= 0) loY = Math.min(loY, y);
   }
-  return { km: len / 1000, gentleKm: glen / 1000, upsDowns: bumps / glen * 1000, steep6: steep / glen * 100, maxG: maxG * 100, tunnel: tun / len * 100, gentleTunnels: gTun, dryBridge: dry / len * 100, deadEnds, perStation: len / 1000 / Math.max(1, stations), depots, grands, atJunctions: jBumps / Math.max(1, bumps) * 100 };
+  if (clean > DIRTY_AFTER) dirtyLeft = (clean - DIRTY_AFTER) / 1000; // (still dirty at the end)
+  return { dirtyKm, dirtyLeft, km: len / 1000, gentleKm: glen / 1000, upsDowns: bumps / glen * 1000, steep6: steep / glen * 100, maxG: maxG * 100, tunnel: tun / len * 100, gentleTunnels: gTun, dryBridge: dry / len * 100, deadEnds, perStation: len / 1000 / Math.max(1, stations), depots, grands, atJunctions: jBumps / Math.max(1, bumps) * 100 };
 }
 
 const out = document.getElementById('out');
@@ -70,6 +78,10 @@ for (const m of modes) {
   }
   // (the average over the seeds)
   const rs = window.results.filter((r) => r.mode === m), avg = (k) => rs.reduce((s, r) => s + r[k], 0) / rs.length, sum = (k) => rs.reduce((s, r) => s + r[k], 0);
+  if (wash) { const all = rs.flatMap((r) => r.dirtyKm), left = rs.map((r) => r.dirtyLeft).filter((v) => v > 0);
+    const p = document.createElement('p'); p.id = 'wash';
+    p.textContent = `${m}, wash=${wash}: ${all.length} washes; km dirty before turning into a depot: average ${(all.reduce((a, b) => a + b, 0) / Math.max(1, all.length)).toFixed(1)}, longest ${Math.max(0, ...all).toFixed(1)} [${all.map((v) => v.toFixed(1)).join(', ')}]; still dirty at the end on ${left.length} seeds (${left.map((v) => v.toFixed(1)).join(', ')} km so far)`;
+    document.body.insertBefore(p, document.getElementById('frame')); }
   row([`<b>${m}</b>`, 'all', sum('km').toFixed(0), sum('gentleKm').toFixed(0), avg('upsDowns').toFixed(2), avg('steep6').toFixed(1) + '%', Math.max(...rs.map((r) => r.maxG)).toFixed(0) + '%', avg('tunnel').toFixed(1) + '%', sum('gentleTunnels'), avg('dryBridge').toFixed(1) + '%', sum('deadEnds'), (sum('km') / rs.reduce((t, r) => t + r.km / r.perStation, 0)).toFixed(2), (sum('km') / Math.max(1, sum('depots'))).toFixed(1), (sum('km') / Math.max(1, sum('grands'))).toFixed(1), avg('atJunctions').toFixed(0) + '%', '']);
 }
 document.getElementById('frame').replaceChildren();

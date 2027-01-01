@@ -197,7 +197,7 @@ export class PlannedNetwork extends TrackNetwork {
     // (and none at a junction's switches, at its arms: a line ends its bridge or tunnel a little before,
     // and each curve stays out in the open until it's clear of the others from the same switch, openFrom)
     const atArm = (n) => String(n.key).includes('#'), openEnds = [Math.max(open[0], atArm(from) ? SWITCH_OPEN : 0), Math.max(open[1], atArm(to) ? SWITCH_OPEN : 0)];
-    a.spans = findSpans(a, { depot: !!depot, prevEnd: openEnds[0] ? null : n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - STATION_OPEN, at + STATION_OPEN] : null, openEnds });
+    a.spans = findSpans(a, { depot: !!depot, prevEnd: openEnds[0] ? null : n0 > tunnelAbove(p[0].x, p[0].z) ? 'tunnel' : n0 < -BRIDGE_BELOW ? 'bridge' : null, open: station ? [at - (station.open ?? STATION_OPEN), at + (station.open ?? STATION_OPEN)] : null, openEnds });
     if (grand) { a.crossing = b.crossing = grand; a.spans = grandSpans(a, grand); }
     b.spans = a.spans.map((s) => ({ ...s, a: a.length - s.b, b: a.length - s.a })).reverse();
     a.twin = b; b.twin = a; a.piece = b.piece = id;
@@ -205,6 +205,7 @@ export class PlannedNetwork extends TrackNetwork {
       // (how far along each way it is: the nearest point of the drawn track to the planned spot)
       a.wantsStation = true; a.stationAt = at; b.stationAt = a.length - at;
       a.stationSeed = hash(id) ^ this.seed;
+      a.stationTown = station.town; // (a mountain station's smaller village: plan.js, SPECIAL)
       a.stationLift = station.lift; // (a ski village's chairlift: which way it goes up the mountain, as planned)
     }
     if (depot) { a.wantsDepot = true; a.depotSide = depot.side; a.depotSeed = hash(id) ^ this.seed; }
@@ -316,6 +317,69 @@ export class PlannedNetwork extends TrackNetwork {
       if (node.inEdge && !node.signed) { this.buildSign(node); node.signed = true; }
     }
   }
+  // Which way at a junction leads soonest to a depot the train can turn into ('left' or 'right'), or
+  // null if neither does within WASH_SEARCH (a dirty train heads for the wash: main.js). At a depot's
+  // own points, into its yard. Searched over the plan (the lines and the junctions' curves), so
+  // nothing's built for it; only as far as the plan's in yet.
+  washWay(node) {
+    if (!node.isJunction) return null;
+    if (node.left.yard) return 'left';
+    if (node.right.yard) return 'right';
+    const dl = this.toDepot(node.left), dr = this.toDepot(node.right);
+    return dl === Infinity && dr === Infinity ? null : dl <= dr ? 'left' : 'right';
+  }
+  // How far it is along edge e and on to the nearest depot the train can turn into (Infinity if none
+  // within WASH_SEARCH). (A depot's yard is only off its line going from the line's first switch.)
+  toDepot(e) {
+    const len = (pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]); return s; };
+    const lineLen = (l) => (l.len ??= len(l.pts));
+    // (how far along the line its depot's points are: DEPOT_PIECE before its middle)
+    const depotAt = (l) => {
+      if (l.depotAt !== undefined) return l.depotAt;
+      let im = 0, bd = Infinity;
+      l.pts.forEach((p, i) => { const d = Math.hypot(p[0] - l.depot.x, p[2] - l.depot.z); if (d < bd) { bd = d; im = i; } });
+      return (l.depotAt = Math.max(0, len(l.pts.slice(0, im + 1)) - DEPOT_PIECE));
+    };
+    const best = new Map(), queue = [[e.length, e.to.key, e.to.dir]];
+    while (queue.length) {
+      let k = 0;
+      for (let i = 1; i < queue.length; i++) if (queue[i][0] < queue[k][0]) k = i;
+      const [d, key, dir] = queue.splice(k, 1)[0], id = `${key}|${dir}`;
+      if (d > WASH_SEARCH) return Infinity;
+      if (best.has(id)) continue;
+      best.set(id, d);
+      const go = (dd, k2, dir2) => { if (!best.has(`${k2}|${dir2}`)) queue.push([d + dd, k2, dir2]); };
+      if (key.includes('@')) {
+        // (either end of a depot's piece of line: at its start going the first way, the depot's points)
+        const [lid, end] = key.split('@'), l = this.lineById.get(lid);
+        if (!l) continue;
+        if (end === '0' && dir === 'f') return d;
+        const at = depotAt(l);
+        if (dir === 'f') go(lineLen(l) - at - 2 * DEPOT_PIECE, l.to, 'in');
+        else go(end === '0' ? at : at + 2 * DEPOT_PIECE, l.from, 'in');
+        continue;
+      }
+      const info = this.arms.get(key);
+      if (!info) continue; // (not planned yet)
+      const { v, a } = info;
+      if (dir === 'out') {
+        if (a.loop) { const c = v.curves.find((c) => c.summit); if (c) go(len(c.pts), key, 'in'); continue; }
+        const l = this.lineAt.get(key);
+        if (!l) continue;
+        if (l.from === key) { if (l.depot) return d + depotAt(l); go(lineLen(l), l.to, 'in'); }
+        else go(lineLen(l), l.from, 'in');
+      } else {
+        for (const c of v.curves) {
+          if (c.summit) continue;
+          if (c.loop && c.from === key) go(len(c.pts), key, 'out');
+          else if (c.from === key) go(len(c.pts), c.to, 'out');
+          else if (c.to === key) go(len(c.pts), c.from, 'out');
+        }
+      }
+    }
+    return Infinity;
+  }
+
   // The first edge: a depot's piece of line near the middle of the world (the ride starts asleep in its
   // sleeping shed: main.js), or else on the line nearest the middle.
   start() {
@@ -409,6 +473,8 @@ function nearestAlong(e, p) {
 }
 const SWITCH_OPEN = 15; // (no tunnel or bridge this near a junction's switch...)
 const SWITCH_SEP = 20;  // (...nor till a curve from it is this far from the others: as far as the curves keep to the same heights, plan.js joinUp)
+const DEPOT_PIECE = 200; // (a depot's piece of line: this far either side of its middle, cutOf)
+const WASH_SEARCH = 12000; // (how far a dirty train looks for a depot: washWay)
 const STATION_OPEN = 120; // (no tunnel or bridge this far either side of a station: its platform and the easing either side)
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }

@@ -5,6 +5,7 @@ import { planLift, buildSkiArea } from './skitown.js';
 import { textTexture, glowTexture } from './textures.js';
 import { nightGlow } from './daynight.js';
 import { QUARRY_NAMES, buildQuarryStation } from './quarry.js';
+import { buildAlpineFarm, PADDOCK } from './alpine.js';
 
 const V3 = THREE.Vector3;
 // Station names to suit each biome (each world starts somewhere different in each list).
@@ -24,6 +25,9 @@ const NAMES = {
     'Sloth Hollow', 'Mango Falls', 'Vine Valley', 'Butterfly Bay', 'Tree Frog Town'],
   mountain: ['Powder Peak', 'Chalet Village', 'Moose Mountain', 'Eagle Peak', 'Snowcap Summit', 'Fondue Falls',
     'Goat Ridge', 'Ski Lift Hill', 'Echo Canyon', 'Yodel Hill', 'Cloudtop', 'Marmot Meadow', 'Hot Chocolate Hill'],
+  // (mountain villages, in the mountains but not ski villages)
+  alpine: ['Cowbell Corner', 'Goat Ledge', 'Edelweiss', 'Cuckoo Clock', 'Alphorn Hill', 'Cheese Wheel', 'Pinecone Pass',
+    'Eagle\'s Nest', 'Mountain Goat', 'Buttermilk Falls', 'Boulder Bend', 'High Pasture', 'Milk Churn Halt', 'Lookout Rock'],
   quarry: QUARRY_NAMES,
   ocean: ['Pebble Beach', 'Blueberry Bay', 'Seashell Shore', 'Starfish Point', 'Lighthouse Cove', 'Sandcastle Bay',
     'Dolphin Docks', 'Crab Claw Cove', 'Seagull Harbour', 'Coral Bay', 'Bucket and Spade'],
@@ -119,6 +123,8 @@ const lampHeadGeo = new THREE.SphereGeometry(0.32, 14, 10);
 const MAX_PASSENGERS = 10; // keeps the passenger list in the corner to one line
 const LIGHTS_PER_STATION = 2, LIGHT_POOL = 4; // real lights for the nearest stations only
 
+const isAlpine = (edge, biome) => edge.stationTown != null && !['mountain', 'christmas', 'quarry'].includes(biome);
+
 class Station {
   // empty: nobody waiting and nothing to do here (the station the ride starts at)
   // (at: how far along the edge its middle is: halfway, unless the edge says (planned track))
@@ -132,7 +138,10 @@ class Station {
     this.platform = this.trackPos.clone().addScaledVector(this.s, 3.9);
     this.platformTop = this.trackPos.y + 0.9;
     this.townY = this.trackPos.y - 0.5;
-    this.townR = 105;
+    this.townR = edge.stationTown ?? 105; // (smaller in the mountains: plan.js, SPECIAL)
+    // a mountain village (in the mountains but not a ski village: plan.js, SPECIAL.alp): chalets and a
+    // little farm, whatever the country round about (the rainforest's mountains too)
+    this.alpine = isAlpine(edge, biome);
     this.served = empty;
     this.busy = false;
     this.timers = [];
@@ -201,12 +210,14 @@ class Station {
     const r = this.rand;
     this.spots = [];
     if (this.biome === 'quarry') return; // (no houses in a quarry)
+    const P = PADDOCK;
     const yaw = Math.atan2(this.t.x, this.t.z);
     for (let u = -102; u <= 102; u += 17) for (let v = -102; v <= 102; v += 17) {
       if (Math.abs(v) < 24 || (Math.abs(v) < 30 && Math.abs(u) < 12)) continue;
       const uu = u + (r() - 0.5) * 3, vv = v + (r() - 0.5) * 3;
       const rad = Math.hypot(uu, vv);
       if (rad > this.townR - 5 + r() * 12) continue;
+      if (this.alpine && uu > P.u0 - 9 && uu < P.u1 + 9 && vv > P.v0 - 9 && vv < 0) continue; // (the cows' meadow)
       const tall = Math.abs(v) > 40 && rad < 70 && r() < 0.6;
       this.spots.push({
         x: this.trackPos.x + this.t.x * uu + this.s.x * vv, z: this.trackPos.z + this.t.z * uu + this.s.z * vv,
@@ -294,6 +305,8 @@ class Station {
     const dist = train.loco.group.position.distanceTo(this.trackPos);
     if (this.lift && !this.ski && terrain) { this.ski = buildSkiArea(this, terrain, this.rand); this.scene.add(this.ski.group); }
     if (this.ski && dist < 800) this.ski.update(dt);
+    if (this.alpine && !this.farm && terrain) { this.farm = buildAlpineFarm(this, terrain, this.rand); this.scene.add(this.farm.group); }
+    if (this.farm && dist < 400) this.farm.update(dt);
     const near = dist < 160;
     for (const p of this.waiting) p.wave = near;
     for (const tm of this.timers) tm.t -= dt;
@@ -308,6 +321,7 @@ class Station {
     this.scene.remove(this.group);
     this.group.traverse((c) => c.geometry?.dispose());
     if (this.ski) { this.scene.remove(this.ski.group); this.ski.dispose(); }
+    if (this.farm) { this.scene.remove(this.farm.group); this.farm.dispose(); }
     if (this.decor) { this.scene.remove(this.decor); this.decor.traverse((c) => { if (c.geometry && !c.geometry.userData.shared) c.geometry.dispose(); }); }
   }
 }
@@ -332,9 +346,9 @@ export class StationManager {
     let biome = 'meadow';
     for (const b in w) if (w[b] > (w[biome] ?? 0)) biome = b;
     // (a planned station keeps its name if it's built again: the train can come back to it)
-    const list = NAMES[biome], seed = edge.stationSeed;
+    const names = isAlpine(edge, biome) ? 'alpine' : biome, list = NAMES[names], seed = edge.stationSeed;
     let name = seed !== undefined && this.names.get(seed);
-    if (!name) { name = list[this.nameNext[biome]++ % list.length]; if (seed !== undefined) this.names.set(seed, name); }
+    if (!name) { name = list[this.nameNext[names]++ % list.length]; if (seed !== undefined) this.names.set(seed, name); }
     const st = new Station(this.scene, edge, name, seed !== undefined ? seed >>> 0 : 1000 + this.count * 7919, false, biome);
     this.count++;
     edge.station = st;
