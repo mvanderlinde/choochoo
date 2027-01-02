@@ -151,8 +151,12 @@
   body.touch #pax { left: var(--l); top: max(16px, env(safe-area-inset-top)); }
   body.touch #weather { right: var(--r); top: max(14px, env(safe-area-inset-top)); }
   /* the minimap (M): round and see-through, bottom right (above the help line; beside ⬆ on touch screens) */
-  #minimap { position: fixed; right: 16px; bottom: 34px; width: var(--mm); height: var(--mm); border-radius: 50%; opacity: .72;
-    border: 4px solid rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; }
+  /* (a flat circle, with the map tipped back inside it and the rim's icons drawn over it: minimap.js) */
+  #minimap { position: fixed; right: 16px; bottom: 34px; width: calc(var(--mm) * 1.16); height: calc(var(--mm) * 1.16); opacity: .85; pointer-events: none; }
+  #minimap .view { position: absolute; inset: 7%; border-radius: 50%; overflow: hidden; clip-path: circle(50%); background: #8fbf6a; }
+  #minimap .map { position: absolute; width: 180%; height: 180%; left: -40%; top: -40%; }
+  #minimap .frame { position: absolute; inset: 7%; border-radius: 50%; border: 4px solid #3a3f47; box-shadow: 0 0 0 2px rgba(255,255,255,.7), 0 6px 14px rgba(0,0,0,.3); }
+  #minimap .rim { position: absolute; inset: 0; width: 100%; height: 100%; }
   #map { right: calc(var(--r) + min(70px, 13vmin) + var(--gap)); top: calc(max(var(--gap), env(safe-area-inset-top)) + 64px); background: rgba(40,90,160,.6);
     --b: min(70px, 13vmin); font-size: calc(var(--b) * .5); border-width: 3px; }
   body.touch #minimap { right: calc(var(--r) + var(--b) + var(--gap)); bottom: var(--bot); }
@@ -210,7 +214,7 @@
 <div class="pad" id="toot" data-key=" ">📯</div>
 <div class="pad" id="cam" data-key="c">🎥</div>
 <div class="pad" id="map" data-key="m">🗺️</div>
-<canvas id="minimap"></canvas>
+<div id="minimap"><div class="view"><canvas class="map"></canvas></div><div class="frame"></div><canvas class="rim"></canvas></div>
 <div id="help">⬆ go · ⬇ slow · ⬅ ➡ pick track · space horn &amp; crossing lights · C camera · M map · F fullscreen · Esc pause</div>
 <script type="module" src="src/main.js"></script>
 </body>
