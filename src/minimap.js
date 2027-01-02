@@ -26,7 +26,8 @@ const TILT = 42;      // degrees the map's tipped back...
 const PERSP = 2.4;    // ...seen from this many circle-widths away
 const MAP_K = 1.8;    // the map's canvas is this many times the circle's width (index.html)
 const POI_COUNT = 10; // the nearest places off the map, round its rim...
-const POI_NEAR = 1200, POI_FAR = 6000; // ...solid this near (m), faintest this far
+const POI_NEAR = 500, POI_FAR = 2200; // ...full size and solid this near (m), half the size and faint this far
+const POI_ALPHA = 0.15; // (how faint the farthest are)
 // the train on the map: the engine, its tender and the coaches (as train.js has them), in map pixels
 const CARS = [{ c: '#d8342c', top: '#26262b', len: 1.25 }, { c: '#2b2b30', len: 0.8 }, { c: '#2f7fd8' }, { c: '#f2b632' }, { c: '#3fae5a' }];
 
@@ -271,25 +272,28 @@ export class Minimap {
     const ctx = this.rimCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, CW, CH);
+    // (each the nearer it is, the bigger and more solid)
+    const R = D / 2, rIcon = Math.max(8, D * 0.06);
+    for (const p of rim) { p.far = Math.min(1, Math.max(0, (p.d - POI_NEAR) / (POI_FAR - POI_NEAR))); p.r = rIcon * (1 - 0.5 * p.far); }
     // (spread out any that would overlap)
-    const R = D / 2, rIcon = Math.max(8, D * 0.06), sep = (2.2 * rIcon) / R;
     rim.sort((a, b) => a.ang - b.ang);
     for (let it = 0; it < 12; it++) {
       for (let i = 0; i < rim.length && rim.length > 1; i++) {
         const a = rim[i], b = rim[(i + 1) % rim.length];
         let gapA = b.ang - a.ang; if (i === rim.length - 1) gapA += Math.PI * 2;
+        const sep = (1.1 * (a.r + b.r)) / R;
         if (gapA < sep) { const push = (sep - gapA) / 2; a.ang -= push; b.ang += push; }
       }
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(rIcon * 1.25)}px system-ui, sans-serif`;
     // (the faintest first, so the nearer ones are on top)
     for (const p of [...rim].sort((a, b) => b.d - a.d)) {
       const x = CW / 2 + Math.cos(p.ang) * R, y = CH / 2 + Math.sin(p.ang) * R;
-      ctx.globalAlpha = 1 - 0.7 * Math.min(1, Math.max(0, (p.d - POI_NEAR) / (POI_FAR - POI_NEAR)));
-      ctx.beginPath(); ctx.arc(x, y, rIcon, 0, Math.PI * 2);
+      ctx.globalAlpha = 1 - (1 - POI_ALPHA) * p.far;
+      ctx.font = `${Math.round(p.r * 1.25)}px system-ui, sans-serif`;
+      ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2);
       ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = '#2b2f36'; ctx.stroke();
+      ctx.lineWidth = 1.5 * (1 - 0.5 * p.far); ctx.strokeStyle = '#2b2f36'; ctx.stroke();
       ctx.fillStyle = '#000'; ctx.fillText(p.icon, x, y + 1);
     }
     ctx.globalAlpha = 1;
