@@ -27,7 +27,7 @@ const PERSP = 2.4;    // ...seen from this many circle-widths away
 const MAP_K = 1.8;    // the map's canvas is this many times the circle's width (index.html)
 const POI_COUNT = 10; // the nearest places off the map, round its rim...
 const POI_NEAR = 500, POI_FAR = 2200; // ...full size and solid this near (m), half the size and faint this far
-const POI_ALPHA = 0.15; // (how faint the farthest are)
+const POI_ALPHA = 0.3; // (how faint the farthest are)
 // the train on the map: the engine, its tender and the coaches (as train.js has them), in map pixels
 const CARS = [{ c: '#d8342c', top: '#26262b', len: 1.25 }, { c: '#2b2b30', len: 0.8 }, { c: '#2f7fd8' }, { c: '#f2b632' }, { c: '#3fae5a' }];
 
