@@ -1,10 +1,13 @@
 import { Vector3 } from 'three';
 import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 
-// A small round map in the bottom-right corner, turned so the train always points up. It shows the track around
-// the train (the way it's going in green, tunnels dashed, bridges red), stations and depots, and
-// the land underneath (water, and each biome's colour), so at a junction you can see what's down
-// each way. M toggles it (remembered between visits).
+// A small round map in the bottom-right corner, turned so the train always points up, and tipped back
+// as if you were looking along the ground ahead (a CSS perspective on the map's canvas). It shows the
+// track around the train (the way it's going in green, tunnels dashed, bridges red), stations, depots
+// and grand bridges, the land underneath (water, and each biome's colour), so at a junction you can
+// see what's down each way, and the train itself. Round its rim, the nearest places that are off the
+// map (POI_COUNT of them) each sit on the rim in their direction: the farther away, the fainter.
+// M toggles it (remembered between visits).
 // Only track the train has come along or can still reach is drawn: a branch not taken drops off the
 // map as soon as the train passes its junction (in the 3D world it stays until it's far away), as it's
 // a dead end. Planned track (the default) has none, so all of it is drawn.
@@ -12,12 +15,18 @@ import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 // track that's been generated so far: rides measured with the map's shape put the nearest of those
 // at about 820 m (on winding lowland track), so 700 m leaves a margin.
 const AHEAD = 700;   // metres from the train to the top edge of the map
-const TRAIN_Y = 0.62; // the train sits a bit below the middle, so there's more to see ahead
+const TRAIN_Y = 0.58; // the train sits a bit below the middle, so there's more to see ahead
 const BG_N = 96;     // the land is sampled on a BG_N x BG_N grid...
 const BG_SPAN = 2500; // ...this many metres across, centred near the train
 const BG_MOVE = 230;  // re-sample once the train is this far from the grid's centre
 const BG_BUDGET = 2.5; // ms per frame spent sampling the land
 const STEP = 6;       // track polylines are sampled every STEP metres
+const TILT = 42;      // degrees the map's tipped back...
+const PERSP = 2.4;    // ...seen from this many map-widths away
+const POI_COUNT = 10; // the nearest places off the map, round its rim...
+const POI_NEAR = 1200, POI_FAR = 6000; // ...solid this near (m), faintest this far
+// the train on the map: the engine, its tender and the coaches (as train.js has them), in map pixels
+const CARS = [{ c: '#d8342c', top: '#26262b', len: 1.25 }, { c: '#2b2b30', len: 0.8 }, { c: '#2f7fd8' }, { c: '#f2b632' }, { c: '#3fae5a' }];
 
 const BIOME_RGB = {
   meadow: [118, 178, 86], autumn: [196, 140, 64], winter: [226, 234, 242], christmas: [232, 238, 246],
@@ -28,7 +37,10 @@ const BIOME_RGB = {
 export class Minimap {
   constructor(el, net, train, stations, depots, crossings) {
     this.el = el; this.net = net; this.train = train; this.stations = stations; this.depots = depots; this.crossings = crossings;
-    this.ctx = el.getContext('2d');
+    // the map (tipped back) and, over it, the rim's icons (upright)
+    this.mapEl = el.querySelector('.map'); this.rimEl = el.querySelector('.rim');
+    this.ctx = this.mapEl.getContext('2d'); this.rimCtx = this.rimEl.getContext('2d');
+    this.pois = []; this.poiAge = Infinity;
     this.lines = new WeakMap();
     this.bg = document.createElement('canvas');
     this.bg.width = this.bg.height = BG_N;
@@ -95,10 +107,13 @@ export class Minimap {
 
   update() {
     if (!this.visible) return;
-    const el = this.el, dpr = Math.min(devicePixelRatio, 2);
+    const el = this.mapEl, dpr = Math.min(devicePixelRatio, 2);
     const S = el.clientWidth;
     if (!S) return;
-    if (el.width !== Math.round(S * dpr)) el.width = el.height = Math.round(S * dpr);
+    if (el.width !== Math.round(S * dpr)) {
+      el.width = el.height = Math.round(S * dpr);
+      el.style.transform = `perspective(${Math.round(PERSP * S)}px) rotateX(${TILT}deg)`;
+    }
     const loco = this.train.loco.group, P = loco.position;
     this.updateBackground(P.x, P.z);
 
@@ -176,18 +191,126 @@ export class Minimap {
       ctx.beginPath(); ctx.arc(sx, sy, S * 0.065, 0, Math.PI * 2); ctx.fill();
       ctx.fillText(ch, sx, sy + 1);
     };
-    for (const dp of this.depots.list) if (shown.has(dp.edge)) icon(dp.p.x, dp.p.z, '🫧');
-    for (const st of this.stations.list) if (shown.has(st.edge)) icon(st.trackPos.x, st.trackPos.z, st.biome === 'quarry' ? '⛏️' : '🚉');
-    for (const cr of this.crossings?.list ?? []) if (shown.has(cr.edge)) icon(cr.c.x, cr.c.z, cr.river ? '🚢' : '🌉');
+    // (places on the map are drawn on it; the nearest of the rest go round the rim)
+    const pois = this.places(P, shown), rim = [];
+    for (const p of pois) {
+      const [sx, sy] = toScreen(p.x, p.z), dx = sx - S / 2, dy = sy - S / 2, r = Math.hypot(dx, dy);
+      if (r <= S / 2 - 6) icon(p.x, p.z, p.icon);
+      else if (rim.length < POI_COUNT) rim.push({ ...p, ang: Math.atan2(dy, dx), d: Math.hypot(p.x - P.x, p.z - P.z) });
+    }
 
-    const T = S * 0.05;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - T * 1.3); ctx.lineTo(cx + T, cy + T); ctx.lineTo(cx, cy + T * 0.45); ctx.lineTo(cx - T, cy + T); ctx.closePath();
-    ctx.fillStyle = '#e0453a'; ctx.fill();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    this.drawTrain(ctx, toScreen, s, S);
     ctx.restore();
+    this.drawRim(rim, S, dpr);
+  }
+
+  // Every place to show (stations, depots and grand bridges), nearest first. From the plan (built or
+  // not, a few km round the train), worked out again now and then; on grown track, what's built.
+  places(P, shown) {
+    if (++this.poiAge > 20 || !this.pois.length) {
+      this.poiAge = 0;
+      const out = [];
+      if (this.net.lineById) {
+        for (const l of this.net.lineById.values()) {
+          if (l.station) out.push({ x: l.station.x, z: l.station.z, icon: stationIcon(l.station.x, l.station.z, l.station) });
+          if (l.depot) out.push({ x: l.depot.x, z: l.depot.z, icon: '🫧' });
+          if (l.grand) out.push({ x: l.grand.x, z: l.grand.z, icon: l.grand.kind === 'river' ? '🚢' : '🌉' });
+        }
+      } else {
+        for (const dp of this.depots.list) if (shown.has(dp.edge)) out.push({ x: dp.p.x, z: dp.p.z, icon: '🫧' });
+        for (const st of this.stations.list) if (shown.has(st.edge)) out.push({ x: st.trackPos.x, z: st.trackPos.z, icon: stationIcon(st.trackPos.x, st.trackPos.z, null) });
+        for (const cr of this.crossings?.list ?? []) if (shown.has(cr.edge)) out.push({ x: cr.c.x, z: cr.c.z, icon: cr.river ? '🚢' : '🌉' });
+      }
+      this.pois = out;
+    }
+    return this.pois.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+  }
+
+  // The train, on the track behind the engine's front: each car a little block (bigger than it really
+  // is, so it's easy to see), its side showing below it as the map's tipped back.
+  drawTrain(ctx, toScreen, s, S) {
+    const L = S * 0.075, gap = S * 0.03, W = S * 0.058, side = S * 0.026, v = new Vector3(), w = new Vector3();
+    const cars = [];
+    let o = 0; // (map pixels back from the front of the engine)
+    for (const car of CARS) {
+      const len = L * (car.len ?? 1);
+      const a = this.train.pointAt(-o / s, v), [x0, y0] = toScreen(a.x, a.z);
+      const b = this.train.pointAt(-(o + len) / s, w), [x1, y1] = toScreen(b.x, b.z);
+      const ang = Math.atan2(y0 - y1, x0 - x1);
+      cars.push({ car, len, x: (x0 + x1) / 2, y: (y0 + y1) / 2, ang });
+      o += len + gap;
+    }
+    const block = (c, dy, fill, shade) => {
+      ctx.save(); ctx.translate(c.x, c.y + dy); ctx.rotate(c.ang);
+      ctx.beginPath(); ctx.roundRect(-c.len / 2, -W / 2, c.len, W, W * 0.3);
+      ctx.fillStyle = fill; ctx.fill();
+      if (!shade) { ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke(); }
+      ctx.restore();
+    };
+    for (const c of cars.reverse()) { // (from the back, so the engine's on top)
+      block(c, side * 0.9, 'rgba(0,0,0,0.25)', true); // shadow
+      block(c, side * 0.55, shadeOf(c.car.c), true);  // side
+      block(c, 0, c.car.c);                           // roof
+      if (c.car.top) { // the engine: its black cab at the back and chimney at the front
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.ang); ctx.fillStyle = c.car.top;
+        ctx.beginPath(); ctx.roundRect(-c.len / 2, -W / 2, c.len * 0.38, W, W * 0.3); ctx.fill();
+        ctx.beginPath(); ctx.arc(c.len * 0.3, 0, W * 0.2, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // The rim: each place off the map in its direction from the middle, upright on the tipped-back ring.
+  drawRim(rim, S, dpr) {
+    const el = this.rimEl, CW = el.clientWidth, CH = el.clientHeight;
+    if (el.width !== Math.round(CW * dpr) || el.height !== Math.round(CH * dpr)) { el.width = Math.round(CW * dpr); el.height = Math.round(CH * dpr); }
+    const ctx = this.rimCtx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, CW, CH);
+    // (where a point on the flat map is on screen, once it's tipped back: as the CSS transform does it)
+    const mx = this.mapEl.offsetLeft + S / 2, my = this.mapEl.offsetTop + S / 2, P = Math.round(PERSP * S), t = TILT * Math.PI / 180;
+    const project = (u, v) => { const k = P / (P - v * Math.sin(t)); return [mx + u * k, my + v * Math.cos(t) * k]; };
+    // (spread out any that would overlap)
+    const R = S / 2 + 2, rIcon = Math.max(9, S * 0.075), sep = (2.15 * rIcon) / R;
+    rim.sort((a, b) => a.ang - b.ang);
+    for (let it = 0; it < 12; it++) {
+      for (let i = 0; i < rim.length && rim.length > 1; i++) {
+        const a = rim[i], b = rim[(i + 1) % rim.length];
+        let gapA = b.ang - a.ang; if (i === rim.length - 1) gapA += Math.PI * 2;
+        if (gapA < sep) { const push = (sep - gapA) / 2; a.ang -= push; b.ang += push; }
+      }
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(rIcon * 1.3)}px system-ui, sans-serif`;
+    // (the far side first, so the near ones are on top)
+    const placed = rim.map((p) => ({ p, at: project(Math.cos(p.ang) * R, Math.sin(p.ang) * R) })).sort((a, b) => a.at[1] - b.at[1]);
+    for (const { p, at: [x, y] } of placed) {
+      ctx.globalAlpha = 1 - 0.7 * Math.min(1, Math.max(0, (p.d - POI_NEAR) / (POI_FAR - POI_NEAR)));
+      ctx.beginPath(); ctx.arc(x, y, rIcon, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#2b2f36'; ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.fillText(p.icon, x, y + 1);
+    }
+    ctx.globalAlpha = 1;
   }
 }
+
+// A station's icon: what kind of place it is.
+function stationIcon(x, z, planned) {
+  const w = biomeWeights(x, z).w;
+  let top = 'meadow', best = -1;
+  for (const k in w) if (w[k] > best) { best = w[k]; top = k; }
+  if (top === 'quarry') return '⛏️';
+  if (top === 'christmas') return '🎅';
+  if (planned?.lift) return '⛷️';
+  if (planned?.town) return '🐄';
+  return '🚉';
+}
+const shadeOf = (hex) => {
+  const n = parseInt(hex.slice(1), 16), f = 0.62;
+  return `rgb(${((n >> 16) & 255) * f | 0},${((n >> 8) & 255) * f | 0},${(n & 255) * f | 0})`;
+};
+
 
 // What colour the land is at (x, z): water, or the biome's colour, lighter higher up (and snowy on
 // the mountain tops).
