@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
 import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 
-// A small round map in the bottom-right corner, turned so the train always points up, and tipped back
-// as if you were looking along the ground ahead (a CSS perspective on the map's canvas). It shows the
+// A small round map in the bottom-right corner, turned so the train always points up. The circle's
+// flat, and the map in it is tipped back as if you were looking along the ground ahead (a CSS
+// perspective on the map's canvas, bigger than the circle so it fills it once it's tipped). It shows the
 // track around the train (the way it's going in green, tunnels dashed, bridges red), stations, depots
 // and grand bridges, the land underneath (water, and each biome's colour), so at a junction you can
 // see what's down each way, and the train itself. Round its rim, the nearest places that are off the
@@ -15,14 +16,15 @@ import { naturalHeight, biomeWeights, WATER_Y } from './heights.js';
 // track that's been generated so far: rides measured with the map's shape put the nearest of those
 // at about 820 m (on winding lowland track), so 700 m leaves a margin.
 const AHEAD = 700;   // metres from the train to the top edge of the map
-const TRAIN_Y = 0.58; // the train sits a bit below the middle, so there's more to see ahead
+const TRAIN_Y = 0.57; // the train sits a bit below the middle of the map's canvas, so there's more to see ahead
 const BG_N = 96;     // the land is sampled on a BG_N x BG_N grid...
 const BG_SPAN = 2500; // ...this many metres across, centred near the train
 const BG_MOVE = 230;  // re-sample once the train is this far from the grid's centre
 const BG_BUDGET = 2.5; // ms per frame spent sampling the land
 const STEP = 6;       // track polylines are sampled every STEP metres
 const TILT = 42;      // degrees the map's tipped back...
-const PERSP = 2.4;    // ...seen from this many map-widths away
+const PERSP = 2.4;    // ...seen from this many circle-widths away
+const MAP_K = 1.8;    // the map's canvas is this many times the circle's width (index.html)
 const POI_COUNT = 10; // the nearest places off the map, round its rim...
 const POI_NEAR = 1200, POI_FAR = 6000; // ...solid this near (m), faintest this far
 // the train on the map: the engine, its tender and the coaches (as train.js has them), in map pixels
@@ -108,12 +110,16 @@ export class Minimap {
   update() {
     if (!this.visible) return;
     const el = this.mapEl, dpr = Math.min(devicePixelRatio, 2);
-    const S = el.clientWidth;
+    const S = el.clientWidth, D = S / MAP_K; // (the map's canvas, and the circle it's seen through)
     if (!S) return;
     if (el.width !== Math.round(S * dpr)) {
       el.width = el.height = Math.round(S * dpr);
-      el.style.transform = `perspective(${Math.round(PERSP * S)}px) rotateX(${TILT}deg)`;
+      el.style.transform = `perspective(${Math.round(PERSP * D)}px) rotateX(${TILT}deg)`;
     }
+    // (where a point on the map's canvas is seen, from the circle's middle, once it's tipped back: as
+    // the CSS transform does it)
+    const Pp = Math.round(PERSP * D), sinT = Math.sin(TILT * Math.PI / 180), cosT = Math.cos(TILT * Math.PI / 180);
+    const seen = (sx, sy) => { const u = sx - S / 2, v = sy - S / 2, k = Pp / (Pp - v * sinT); return [u * k, v * cosT * k]; };
     const loco = this.train.loco.group, P = loco.position;
     this.updateBackground(P.x, P.z);
 
@@ -122,7 +128,7 @@ export class Minimap {
     const q = loco.quaternion, qx = 2 * (q.x * q.z + q.w * q.y), qz = 1 - 2 * (q.x * q.x + q.y * q.y);
     const fl = Math.hypot(qx, qz) || 1, Fx = qx / fl, Fz = qz / fl;
     const Rx = -Fz, Rz = Fx; // same as rightOf() in structures.js
-    const cx = S / 2, cy = S * TRAIN_Y, s = cy / AHEAD;
+    const cx = S / 2, cy = S * TRAIN_Y, s = (cy - S * 0.04) / AHEAD; // (AHEAD: to about the top of the circle)
     const a = s * Rx, c = s * Rz, b = -s * Fx, d = -s * Fz;
     const ex = cx - (a * P.x + c * P.z), ey = cy - (b * P.x + d * P.z);
     const toScreen = (x, z) => [a * x + c * z + ex, b * x + d * z + ey];
@@ -132,7 +138,6 @@ export class Minimap {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, S, S);
     ctx.save();
-    ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); ctx.clip();
     ctx.fillStyle = '#8fbf6a';
     ctx.fillRect(0, 0, S, S);
     ctx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, ex * dpr, ey * dpr);
@@ -183,25 +188,24 @@ export class Minimap {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.setLineDash([]);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(S * 0.1)}px system-ui, sans-serif`;
+    ctx.font = `${Math.round(D * 0.1)}px system-ui, sans-serif`;
     const icon = (x, z, ch) => {
       const [sx, sy] = toScreen(x, z);
-      if (Math.hypot(sx - S / 2, sy - S / 2) > S / 2 - 6) return;
       ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.beginPath(); ctx.arc(sx, sy, S * 0.065, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, D * 0.065, 0, Math.PI * 2); ctx.fill();
       ctx.fillText(ch, sx, sy + 1);
     };
     // (places on the map are drawn on it; the nearest of the rest go round the rim)
     const pois = this.places(P, shown), rim = [];
     for (const p of pois) {
-      const [sx, sy] = toScreen(p.x, p.z), dx = sx - S / 2, dy = sy - S / 2, r = Math.hypot(dx, dy);
-      if (r <= S / 2 - 6) icon(p.x, p.z, p.icon);
+      const [dx, dy] = seen(...toScreen(p.x, p.z)), r = Math.hypot(dx, dy);
+      if (r <= D / 2 - 6) icon(p.x, p.z, p.icon);
       else if (rim.length < POI_COUNT) rim.push({ ...p, ang: Math.atan2(dy, dx), d: Math.hypot(p.x - P.x, p.z - P.z) });
     }
 
-    this.drawTrain(ctx, toScreen, s, S);
+    this.drawTrain(ctx, toScreen, s, D);
     ctx.restore();
-    this.drawRim(rim, S, dpr);
+    this.drawRim(rim, D, dpr);
   }
 
   // Every place to show (stations, depots and grand bridges), nearest first. From the plan (built or
@@ -228,8 +232,8 @@ export class Minimap {
 
   // The train, on the track behind the engine's front: each car a little block (bigger than it really
   // is, so it's easy to see), its side showing below it as the map's tipped back.
-  drawTrain(ctx, toScreen, s, S) {
-    const L = S * 0.075, gap = S * 0.03, W = S * 0.058, side = S * 0.026, v = new Vector3(), w = new Vector3();
+  drawTrain(ctx, toScreen, s, D) {
+    const L = D * 0.062, gap = D * 0.022, W = D * 0.05, side = D * 0.022, v = new Vector3(), w = new Vector3();
     const cars = [];
     let o = 0; // (map pixels back from the front of the engine)
     for (const car of CARS) {
@@ -260,18 +264,15 @@ export class Minimap {
     }
   }
 
-  // The rim: each place off the map in its direction from the middle, upright on the tipped-back ring.
-  drawRim(rim, S, dpr) {
+  // The rim: each place off the map, upright on the circle in the direction it's seen in.
+  drawRim(rim, D, dpr) {
     const el = this.rimEl, CW = el.clientWidth, CH = el.clientHeight;
     if (el.width !== Math.round(CW * dpr) || el.height !== Math.round(CH * dpr)) { el.width = Math.round(CW * dpr); el.height = Math.round(CH * dpr); }
     const ctx = this.rimCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, CW, CH);
-    // (where a point on the flat map is on screen, once it's tipped back: as the CSS transform does it)
-    const mx = this.mapEl.offsetLeft + S / 2, my = this.mapEl.offsetTop + S / 2, P = Math.round(PERSP * S), t = TILT * Math.PI / 180;
-    const project = (u, v) => { const k = P / (P - v * Math.sin(t)); return [mx + u * k, my + v * Math.cos(t) * k]; };
     // (spread out any that would overlap)
-    const R = S / 2 + 2, rIcon = Math.max(9, S * 0.075), sep = (2.15 * rIcon) / R;
+    const R = D / 2, rIcon = Math.max(8, D * 0.06), sep = (2.2 * rIcon) / R;
     rim.sort((a, b) => a.ang - b.ang);
     for (let it = 0; it < 12; it++) {
       for (let i = 0; i < rim.length && rim.length > 1; i++) {
@@ -281,30 +282,30 @@ export class Minimap {
       }
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(rIcon * 1.3)}px system-ui, sans-serif`;
-    // (the far side first, so the near ones are on top)
-    const placed = rim.map((p) => ({ p, at: project(Math.cos(p.ang) * R, Math.sin(p.ang) * R) })).sort((a, b) => a.at[1] - b.at[1]);
-    for (const { p, at: [x, y] } of placed) {
+    ctx.font = `${Math.round(rIcon * 1.25)}px system-ui, sans-serif`;
+    // (the faintest first, so the nearer ones are on top)
+    for (const p of [...rim].sort((a, b) => b.d - a.d)) {
+      const x = CW / 2 + Math.cos(p.ang) * R, y = CH / 2 + Math.sin(p.ang) * R;
       ctx.globalAlpha = 1 - 0.7 * Math.min(1, Math.max(0, (p.d - POI_NEAR) / (POI_FAR - POI_NEAR)));
       ctx.beginPath(); ctx.arc(x, y, rIcon, 0, Math.PI * 2);
       ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.lineWidth = 2.5; ctx.strokeStyle = '#2b2f36'; ctx.stroke();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#2b2f36'; ctx.stroke();
       ctx.fillStyle = '#000'; ctx.fillText(p.icon, x, y + 1);
     }
     ctx.globalAlpha = 1;
   }
 }
 
-// A station's icon: what kind of place it is.
+// A station's icon: the country it's in (or what kind of place it is).
+const BIOME_ICON = { meadow: '🌼', autumn: '🍂', winter: '⛄', christmas: '🎅', swamp: '🐸', rainforest: '🌴', mountain: '⛰️', ocean: '🏖️', quarry: '⛏️' };
 function stationIcon(x, z, planned) {
   const w = biomeWeights(x, z).w;
   let top = 'meadow', best = -1;
   for (const k in w) if (w[k] > best) { best = w[k]; top = k; }
-  if (top === 'quarry') return '⛏️';
-  if (top === 'christmas') return '🎅';
-  if (planned?.lift) return '⛷️';
-  if (planned?.town) return '🐄';
-  return '🚉';
+  if (top === 'quarry' || top === 'christmas') return BIOME_ICON[top];
+  if (planned?.lift) return '⛷️';    // a ski village
+  if (planned?.town) return '⛰️';    // a mountain village
+  return BIOME_ICON[top] ?? '🚉';
 }
 const shadeOf = (hex) => {
   const n = parseInt(hex.slice(1), 16), f = 0.62;

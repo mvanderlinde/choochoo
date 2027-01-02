@@ -115,7 +115,7 @@ On a phone or tablet, big buttons appear instead: hold the green ⬆ to go and t
 - `src/settings.js`: the Quality and Stimulation settings (and what each level changes) and the PIN, kept in the browser
 - `src/menu.js`: the start screen's Play and Settings buttons, the settings dialog and its PIN keypad
 - `src/loading.js`: the loading screen (in `index.html`): a little railway the engine rides along as the world is built, and what's happening (planning the railway, laying the track, growing the hills and trees, warming up the engine)
-- `src/minimap.js`: the round minimap in the corner, tipped back in 3D (track, the way the train is going, stations, depots, water and biomes, and the train itself), with the 10 nearest places off the map round its rim in their direction (fainter the farther away: 🚉 stations, 🐄 mountain villages, ⛷️ ski villages, ⛏️ quarries, 🎅 the North Pole, 🫧 depots, 🚢 and 🌉 grand bridges), toggled with M
+- `src/minimap.js`: the round minimap in the corner, with the map inside the circle tipped back in 3D (track, the way the train is going, stations, depots, water and biomes, and the train itself), and the 10 nearest places off the map round its rim in their direction (fainter the farther away). A station shows the country it's in (🌼 meadow, 🍂 autumn, ⛄ winter, 🎅 the North Pole, 🐸 swamp, 🌴 rainforest, 🏖️ seaside, ⛰️ mountains, ⛷️ a ski village, ⛏️ a quarry); 🫧 is a depot, 🚢 and 🌉 grand bridges, toggled with M
 - `src/main.js`: renderer, lights, input, camera, main loop
 - `manifest.webmanifest`, `sw.js` and `icons/`: what lets the game be added to the home screen as an app: its name, icon (`icons/icon.svg`, with PNGs rendered from it) and the offline copy (network first, falling back to the last version fetched)
 
